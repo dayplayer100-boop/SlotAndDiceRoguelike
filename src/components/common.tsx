@@ -1,61 +1,65 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { FACE_INFO, RELICS, SYMBOLS } from '../game/data';
-import type { Face, Sym } from '../game/types';
+import { Sprite } from '../art/Sprite';
+import { FACE_INFO, RARITY, RARITY_COLOR, RELICS } from '../game/data';
+import { fmt } from '../game/format';
+import type { Face } from '../game/types';
 
-export function Bar({ value, max, color, label }: { value: number; max: number; color: string; label?: ReactNode }) {
+export function Bar({ value, max, color, label, h = 14 }: { value: number; max: number; color: string; label?: ReactNode; h?: number }) {
   const pct = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
+  const steps = Math.round(pct / 5) * 5; // chunky 5% steps
   return (
-    <div className="relative h-4 w-full overflow-hidden rounded-full bg-black/50 ring-1 ring-white/10">
-      <div className={`h-full ${color} transition-all duration-500`} style={{ width: `${pct}%` }} />
-      <div className="absolute inset-0 flex items-center justify-center text-[11px] font-bold text-white drop-shadow">
-        {label ?? `${Math.max(0, value)}/${max}`}
+    <div className="relative w-full bg-ink px-border" style={{ height: h }}>
+      <div className="h-full transition-[width] duration-300 ease-[steps(5)]" style={{ width: `${steps}%`, background: color }} />
+      <div className="absolute inset-x-0 top-0 h-[3px] bg-white/25" style={{ width: `${steps}%` }} />
+      <div className="absolute inset-0 flex items-center justify-center font-pixel text-[8px] text-white text-outline">
+        {label ?? `${fmt(Math.max(0, value))}/${fmt(max)}`}
       </div>
     </div>
   );
 }
 
-export function FaceChip({ face, small }: { face: Face; small?: boolean }) {
+export function faceText(face: Face) {
   const info = FACE_INFO[face.kind];
+  if (face.kind === 'xmult') return `×${1 + face.v / 100} MULT`;
+  if (face.kind === 'skull') return `EXEC ${face.v}%`;
+  return `${info.label}${face.v > 0 ? ` ${face.v}` : ''}`;
+}
+
+/** A die face tile: sprite + value. */
+export function FaceTile({ face, size = 44 }: { face: Face; size?: number }) {
+  const info = FACE_INFO[face.kind];
+  const v = face.kind === 'xmult' ? `×${1 + face.v / 100}` : face.kind === 'skull' ? `${face.v}%` : face.v > 0 ? String(face.v) : '';
   return (
-    <span className={`inline-flex items-center gap-0.5 ${small ? 'text-xs' : 'text-base'}`}>
-      <span>{info.icon}</span>
-      {face.v > 0 && <span className="font-black">{face.v}</span>}
+    <span className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+      <Sprite name={info.sprite} size={size * 0.68} />
+      {v && (
+        <span className="absolute -bottom-0.5 -right-0.5 font-pixel text-white text-outline" style={{ fontSize: Math.max(7, size * 0.2) }}>
+          {v}
+        </span>
+      )}
     </span>
   );
 }
 
-export function faceText(face: Face) {
-  const info = FACE_INFO[face.kind];
-  return `${info.label}${face.v > 0 ? ` ${face.v}` : ''}`;
-}
-
-export function SymIcon({ sym, className = '' }: { sym: Sym; className?: string }) {
-  return <span className={className}>{SYMBOLS[sym].icon}</span>;
-}
-
-export function RelicRow({ relics, onInfo }: { relics: string[]; onInfo?: (id: string) => void }) {
-  if (relics.length === 0) return null;
+export function RelicIcon({ id, size = 22, onClick }: { id: string; size?: number; onClick?: () => void }) {
+  const r = RELICS[id];
   return (
-    <div className="flex flex-wrap gap-1">
-      {relics.map((r) => (
-        <button
-          key={r}
-          onClick={() => onInfo?.(r)}
-          className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-sm ring-1 ring-amber-300/30"
-          title={`${RELICS[r].name}: ${RELICS[r].desc}`}
-        >
-          {RELICS[r].icon}
-        </button>
-      ))}
-    </div>
+    <button
+      onClick={onClick}
+      className="flex shrink-0 items-center justify-center bg-ink"
+      style={{ width: size + 8, height: size + 8, boxShadow: `inset 0 0 0 2px ${RARITY_COLOR[r.rarity]}` }}
+      title={`${r.name} (${RARITY[r.rarity]}): ${r.desc}`}
+    >
+      <Sprite name={r.sprite} size={size} />
+    </button>
   );
 }
 
-export function Modal({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+export function Modal({ children, onClose, wide }: { children: ReactNode; onClose?: () => void; wide?: boolean }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-3 sm:items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4" onClick={onClose}>
       <div
-        className="panel max-h-[85vh] w-full max-w-md overflow-y-auto bg-zinc-900/95 p-4"
+        className={`px-panel max-h-[88vh] w-full overflow-y-auto p-4 ${wide ? 'max-w-3xl' : 'max-w-lg'}`}
         onClick={(e) => e.stopPropagation()}
       >
         {children}
@@ -64,7 +68,11 @@ export function Modal({ children, onClose }: { children: ReactNode; onClose?: ()
   );
 }
 
-/** Returns true for `ms` after `key` changes. */
+export function Title({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <h2 className={`font-pixel text-gold text-outline ${className}`}>{children}</h2>;
+}
+
+/** Returns true for `ms` after `key` changes (ignores the initial value 0). */
 export function useAnimating(key: number, ms: number) {
   const [on, setOn] = useState(false);
   useEffect(() => {

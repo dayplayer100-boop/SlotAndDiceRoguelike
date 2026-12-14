@@ -1,10 +1,15 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { ARCHETYPES, RELICS, TOTAL_FLOORS } from './game/data';
-import { deserialize, initialState, reduce, SAVE_KEY, serialize } from './game/engine';
+import { Sprite } from './art/Sprite';
+import { ARCHETYPES, RELICS } from './game/data';
+import { deserialize, initialState, reduce, SAVE_KEY, serialize, stageName } from './game/engine';
+import { fmt, fmtMult } from './game/format';
+import { isMuted, setMuted, sfx } from './game/sfx';
 import type { FxEvent, GameState } from './game/types';
-import { Bar, Modal, RelicRow } from './components/common';
+import { Bar, Modal, RelicIcon } from './components/common';
 import { CombatView } from './components/Combat';
-import { BossClearedView, HelpModal, MenuView, PackView, RewardView, ShopView, SummaryView } from './components/Screens';
+import {
+  BagModal, BossClearedView, CrossroadsView, ForgeView, HelpModal, MenuView, PackView, PathView, RewardView, ShopView, SummaryView,
+} from './components/Screens';
 
 function load(): GameState {
   try {
@@ -15,33 +20,51 @@ function load(): GameState {
 }
 
 const TONE: Record<NonNullable<FxEvent['tone']>, string> = {
-  dmg: 'text-rose-400',
-  block: 'text-sky-300',
-  gold: 'text-amber-300',
-  poison: 'text-lime-300',
-  crit: 'text-fuchsia-300',
-  hurt: 'text-red-500',
-  heal: 'text-emerald-300',
-  info: 'text-zinc-100',
+  dmg: '#ff5964',
+  block: '#2ce8f5',
+  gold: '#fee761',
+  poison: '#b6f05a',
+  crit: '#ffffff',
+  hurt: '#e43b44',
+  heal: '#63c74d',
+  info: '#f4f4f4',
+  mult: '#d27bff',
 };
-const TOP: Record<NonNullable<FxEvent['target']>, string> = { enemy: '16%', player: '7%', center: '40%' };
+const POS: Record<NonNullable<FxEvent['target']>, { x: string; y: string }> = {
+  player: { x: '17%', y: '30%' },
+  center: { x: '50%', y: '26%' },
+  enemy: { x: '83%', y: '34%' },
+};
+
+interface Burst {
+  id: number;
+  delay: number;
+  x: string;
+  y: string;
+  parts: { dx: number; dy: number; c: string }[];
+}
 
 export default function App() {
   const [state, dispatch] = useReducer(reduce, undefined, load);
-  const [view, setView] = useState<'menu' | 'run'>(() => (state.run && state.run.screen !== 'gameover' && state.run.screen !== 'victory' ? 'run' : 'menu'));
+  const [view, setView] = useState<'menu' | 'run'>(() => (state.run && !state.run.summary ? 'run' : 'menu'));
   const [help, setHelp] = useState(false);
+  const [bag, setBag] = useState(false);
   const [relicInfo, setRelicInfo] = useState<string | null>(null);
   const [shake, setShake] = useState<'' | 'shake' | 'shake-big'>('');
   const [flash, setFlash] = useState(0);
   const [hitKey, setHitKey] = useState(0);
   const [popups, setPopups] = useState<FxEvent[]>([]);
+  const [bursts, setBursts] = useState<Burst[]>([]);
+  const [ringFx, setRingFx] = useState<FxEvent[]>([]);
+  const [muted, setMutedState] = useState(isMuted());
   const seen = useRef(state.eventSeq);
 
+  // auto-save every action
   useEffect(() => {
     try {
       localStorage.setItem(SAVE_KEY, serialize(state));
     } catch {
-      /* storage full or unavailable */
+      /* storage unavailable */
     }
   }, [state]);
 
@@ -49,21 +72,64 @@ export default function App() {
     const fresh = state.events.filter((e) => e.id > seen.current);
     if (fresh.length === 0) return;
     seen.current = Math.max(...fresh.map((e) => e.id));
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (ms: number, fn: () => void) => (ms > 0 ? timers.push(setTimeout(fn, ms)) : fn());
     const shakes = fresh.filter((e) => e.kind === 'shake');
     if (shakes.length) {
-      setShake('');
-      requestAnimationFrame(() => setShake(shakes.some((e) => e.big) ? 'shake-big' : 'shake'));
-      if (navigator.vibrate) navigator.vibrate(shakes.some((e) => e.big) ? 80 : 30);
+      const big = shakes.some((e) => e.big);
+      later(Math.max(...shakes.map((e) => e.delay ?? 0)), () => {
+        setShake('');
+        requestAnimationFrame(() => setShake(big ? 'shake-big' : 'shake'));
+        navigator.vibrate?.(big ? 90 : 35);
+      });
     }
-    if (fresh.some((e) => e.kind === 'flash')) setFlash((n) => n + 1);
-    if (fresh.some((e) => e.kind === 'popup' && e.target === 'enemy' && e.tone === 'dmg')) setHitKey((n) => n + 1);
-    setPopups((p) => [...p, ...fresh.filter((e) => e.kind === 'popup')].slice(-10));
+    if (fresh.some((e) => e.kind === 'flash')) {
+      setFlash((n) => n + 1);
+      sfx.hurt();
+    }
+    const rings = fresh.filter((e) => e.kind === 'ring');
+    rings.forEach((e, k) => sfx.ring(k, e.delay ?? 0));
+    if (rings.length) setRingFx((r) => [...r, ...rings].slice(-16));
+    const pops = fresh.filter((e) => e.kind === 'popup');
+    const hit = pops.find((e) => e.target === 'enemy' && e.tone === 'dmg');
+    if (hit) later(hit.delay ?? 0, () => setHitKey((n) => n + 1));
+    if (hit) sfx.hit(!!hit.big, hit.delay ?? 0);
+    if (pops.some((e) => e.tone === 'crit' && e.big)) sfx.crit();
+    if (pops.some((e) => e.tone === 'gold')) sfx.coin();
+    // chunky pixel particles for hits, crits and big popups
+    const newBursts: Burst[] = pops
+      .filter((e) => e.big || (e.target === 'enemy' && e.tone === 'dmg'))
+      .slice(0, 4)
+      .map((e) => {
+        const pos = POS[e.target ?? 'center'];
+        const col = TONE[e.tone ?? 'info'];
+        const n = e.big ? 18 : 10;
+        return {
+          id: e.id,
+          delay: e.delay ?? 0,
+          x: pos.x,
+          y: `calc(${pos.y} + 20px)`,
+          parts: Array.from({ length: n }, (_, i) => ({
+            dx: Math.cos((i / n) * Math.PI * 2) * (40 + Math.random() * 70),
+            dy: Math.sin((i / n) * Math.PI * 2) * (30 + Math.random() * 60) - 20,
+            c: i % 3 === 0 ? '#ffffff' : col,
+          })),
+        };
+      });
+    setBursts((b) => [...b, ...newBursts].slice(-8));
+    setPopups((p) => [...p, ...pops].slice(-12));
     const upTo = seen.current;
+    const maxDelay = Math.max(0, ...fresh.map((e) => e.delay ?? 0));
     const t = setTimeout(() => {
       setPopups((p) => p.filter((e) => e.id > upTo));
+      setBursts((b) => b.filter((e) => e.id > upTo));
+      setRingFx((r) => r.filter((e) => e.id > upTo));
       dispatch({ type: 'clearEvents', upTo });
-    }, 1300);
-    return () => clearTimeout(t);
+    }, 1400 + maxDelay);
+    return () => {
+      clearTimeout(t);
+      timers.forEach(clearTimeout);
+    };
   }, [state.events]);
 
   const run = state.run;
@@ -75,13 +141,22 @@ export default function App() {
   } else {
     switch (run.screen) {
       case 'combat':
-        body = <CombatView run={run} dispatch={dispatch} hitKey={hitKey} />;
+        body = <CombatView run={run} dispatch={dispatch} hitKey={hitKey} ringFx={ringFx} />;
         break;
       case 'reward':
         body = <RewardView run={run} dispatch={dispatch} />;
         break;
+      case 'crossroads':
+        body = <CrossroadsView run={run} dispatch={dispatch} />;
+        break;
       case 'shop':
         body = <ShopView run={run} dispatch={dispatch} />;
+        break;
+      case 'forge':
+        body = <ForgeView run={run} dispatch={dispatch} />;
+        break;
+      case 'path':
+        body = <PathView run={run} dispatch={dispatch} />;
         break;
       case 'pack':
         body = <PackView run={run} dispatch={dispatch} />;
@@ -94,65 +169,79 @@ export default function App() {
     }
   }
 
-  const c = run?.combat;
+  // stack popups per target so simultaneous texts don't overlap
+  const stackIdx: Record<string, number> = {};
   return (
-    <div className="bg-felt flex h-full justify-center overflow-hidden">
+    <div className="bg-arcade crt flex h-full justify-center overflow-hidden">
       <div
-        className={`relative flex h-full w-full max-w-md flex-col ${shake}`}
+        className={`relative flex h-full w-full max-w-[1100px] flex-col ${shake}`}
         onAnimationEnd={(e) => { if (e.target === e.currentTarget) setShake(''); }}
       >
-        {inRun && run.screen !== 'gameover' && run.screen !== 'victory' && (
-          <header className="flex flex-col gap-1.5 px-3 pb-2 pt-3">
-            <div className="flex items-center gap-2">
-              <button className="rounded-lg bg-white/10 px-2 py-1 text-sm" onClick={() => setView('menu')} aria-label="Menu">☰</button>
-              <span className="text-lg">{ARCHETYPES[run.archetype].icon}</span>
-              <div className="flex-1">
-                <Bar value={run.hp} max={run.maxHp} color="bg-gradient-to-r from-emerald-700 to-emerald-400" label={`❤ ${Math.max(0, run.hp)}/${run.maxHp}`} />
-              </div>
-              <span className="text-sm font-black text-amber-300">🪙{run.gold}</span>
+        {inRun && !run.summary && (
+          <header className="flex items-center gap-3 px-4 pt-2.5 pb-1.5">
+            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setView('menu')} aria-label="Menu">☰</button>
+            <Sprite name={ARCHETYPES[run.archetype].sprite} size={26} />
+            <div className="w-44">
+              <Bar value={run.hp} max={run.maxHp} color="#63c74d" label={`HP ${fmt(Math.max(0, run.hp))}/${fmt(run.maxHp)}`} />
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs font-bold text-zinc-300">
-              <span>
-                Floor {run.floor}/{TOTAL_FLOORS}
-                {run.ascension > 0 && <span className="ml-1 text-rose-300">A{run.ascension}</span>}
-              </span>
-              {c && (
-                <span className="flex gap-2">
-                  {c.playerBlock > 0 && <span className="text-sky-300">🛡️ {c.playerBlock}</span>}
-                  {c.playerPoison > 0 && <span className="text-lime-300">☠️ {c.playerPoison}</span>}
-                  {c.playerWeak > 0 && <span className="text-purple-300">💫 Weak {c.playerWeak}</span>}
-                </span>
-              )}
-              <RelicRow relics={run.relics} onInfo={setRelicInfo} />
+            <span className="flex items-center gap-1 font-pixel text-[10px] text-gold"><Sprite name="coin" size={16} />{fmt(run.gold)}</span>
+            <span className="font-pixel text-[8px] text-white/80">
+              F{run.floor} · {stageName(run.floor).toUpperCase()}
+              {run.ascension > 0 && <span className="ml-1 text-blood">A{run.ascension}</span>}
+            </span>
+            {run.permMult > 1 && <span className="font-pixel text-[8px] text-violet">{fmtMult(run.permMult)}</span>}
+            {run.blights.length > 0 && <span className="font-pixel text-[8px] text-blood">☠{run.blights.length}</span>}
+            <div className="ml-auto flex max-w-[38%] gap-1.5 overflow-x-auto py-1">
+              {run.relics.map((r) => <RelicIcon key={r} id={r} size={16} onClick={() => setRelicInfo(r)} />)}
             </div>
+            <button className="px-btn btn-dark px-2 py-1.5" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="Sound">{muted ? '♪̸' : '♪'}</button>
+            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setBag(true)}>BAG</button>
           </header>
         )}
         <main className="min-h-0 flex-1">{body}</main>
 
         <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
-          {popups.map((p, i) => (
-            <div
-              key={p.id}
-              className={`popup font-black drop-shadow-[0_2px_2px_rgba(0,0,0,0.9)] ${TONE[p.tone ?? 'info']} ${p.big ? 'text-3xl' : 'text-xl'}`}
-              style={{ top: `calc(${TOP[p.target ?? 'center']} + ${(i % 4) * 26}px)` }}
-            >
-              {p.text}
+          {bursts.map((b) => (
+            <div key={b.id} className="absolute" style={{ left: b.x, top: b.y }}>
+              {b.parts.map((p, i) => (
+                <span key={i} className="particle" style={{ background: p.c, animationDelay: `${b.delay}ms`, animationFillMode: 'both', ['--dx' as string]: `${p.dx}px`, ['--dy' as string]: `${p.dy}px` }} />
+              ))}
             </div>
           ))}
+          {popups.map((p) => {
+            const t = p.target ?? 'center';
+            const k = (stackIdx[t] = (stackIdx[t] ?? -1) + 1);
+            const pos = POS[t];
+            return (
+              <div
+                key={p.id}
+                className={`popup text-outline ${p.big ? 'text-[18px]' : 'text-[11px]'}`}
+                style={{ left: pos.x, top: `calc(${pos.y} + ${k * (p.big ? 28 : 20)}px)`, color: TONE[p.tone ?? 'info'], animationDelay: `${p.delay ?? 0}ms`, animationFillMode: 'both' }}
+              >
+                {p.text}
+              </div>
+            );
+          })}
         </div>
-        {flash > 0 && <div key={flash} className="hurt-flash pointer-events-none absolute inset-0 z-20 bg-red-600" />}
+        {flash > 0 && <div key={flash} className="hurt-flash pointer-events-none absolute inset-0 z-20 bg-blood" />}
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
+      {bag && run && <BagModal run={run} dispatch={dispatch} onClose={() => setBag(false)} />}
       {relicInfo && (
         <Modal onClose={() => setRelicInfo(null)}>
-          <div className="text-center">
-            <div className="text-5xl">{RELICS[relicInfo].icon}</div>
-            <div className="mt-2 text-xl font-black text-amber-300">{RELICS[relicInfo].name}</div>
-            <p className="text-sm text-zinc-300">{RELICS[relicInfo].desc}</p>
-            <button className="btn-ghost mt-3 w-full" onClick={() => setRelicInfo(null)}>Close</button>
+          <div className="flex flex-col items-center gap-2 text-center">
+            <Sprite name={RELICS[relicInfo].sprite} size={56} />
+            <div className="font-pixel text-[11px] text-gold">{RELICS[relicInfo].name.toUpperCase()}</div>
+            <p className="text-[11px] text-white/80">{RELICS[relicInfo].desc}</p>
+            <button className="px-btn btn-dark mt-2 w-full" onClick={() => setRelicInfo(null)}>CLOSE</button>
           </div>
         </Modal>
       )}
+      <div className="rotate-guard fixed inset-0 z-[70] flex-col items-center justify-center gap-4 bg-night p-8 text-center">
+        <Sprite name="arrows" size={56} className="blink" />
+        <span className="font-pixel text-[11px] text-gold">ROTATE YOUR DEVICE</span>
+        <span className="text-[11px] text-white/60">Reel Rogue plays in landscape.</span>
+      </div>
     </div>
   );
 }

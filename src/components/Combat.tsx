@@ -1,80 +1,91 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FACE_INFO, SYMBOLS } from '../game/data';
-import { ascensionMods, symAt, visibleSym, type Action } from '../game/engine';
-import type { Combat as CombatT, Intent, Run, Sym } from '../game/types';
-import { Bar, FaceChip, faceText, useAnimating } from './common';
+import { Sprite } from '../art/Sprite';
+import { ARCHETYPES, FACE_INFO, SYMBOLS } from '../game/data';
+import { ascensionMods, intentDamage, playerMult, symAt, visibleSym, type Action } from '../game/engine';
+import { fmt, fmtMult } from '../game/format';
+import type { Combat as CombatT, Enemy, Intent, Run, Sym } from '../game/types';
+import { Bar, FaceTile, faceText, useAnimating } from './common';
+import { RingRail } from './Rings';
+import { sfx } from '../game/sfx';
+import type { FxEvent } from '../game/types';
 
-const ALL_SYMS: Sym[] = ['dagger', 'shield', 'coin', 'poison', 'mult'];
+const SPIN_SYMS: Sym[] = ['dagger', 'shield', 'coin', 'poison', 'mult', 'gem', 'seven', 'flame'];
 
-function intentView(i: Intent, dmgAdd: number, charged: boolean) {
-  const m = charged ? 2 : 1;
+function intentView(i: Intent, e: Enemy, asc: number) {
+  const add = ascensionMods(asc).dmgAdd;
+  const blk = (v: number) => fmt(Math.round((v + add) * e.blockMul));
   switch (i.type) {
     case 'attack':
-      return { icon: '⚔️', text: `${(i.v + dmgAdd) * m}${i.hits > 1 ? `×${i.hits}` : ''}`, tone: 'bg-rose-600' };
+      return { sprite: 'dagger', text: `${fmt(intentDamage(e, i.v, asc))}${i.hits > 1 ? `×${i.hits}` : ''}`, color: '#e43b44', label: 'ATTACK' };
     case 'block':
-      return { icon: '🛡️', text: `${i.v + dmgAdd}`, tone: 'bg-sky-600' };
+      return { sprite: 'shield', text: blk(i.v), color: '#0099db', label: 'BLOCK' };
     case 'attackBlock':
-      return { icon: '⚔️🛡️', text: `${(i.v + dmgAdd) * m}/${i.b + dmgAdd}`, tone: 'bg-indigo-600' };
+      return { sprite: 'dagger', text: `${fmt(intentDamage(e, i.v, asc))}+${blk(i.b)}`, color: '#7a4bd1', label: 'ATK+BLK' };
     case 'debuff':
       return {
-        icon: i.debuff === 'weak' ? '💫' : i.debuff === 'jam' ? '🧷' : '☠️',
-        text: i.debuff === 'weak' ? `Weak ${i.v}` : i.debuff === 'jam' ? `Jam ${i.v}` : `Poison ${i.v}`,
-        tone: 'bg-purple-600',
+        sprite: i.debuff === 'weak' ? 'fist' : i.debuff === 'jam' ? 'blank' : 'poison',
+        text: i.debuff === 'weak' ? `WEAK ${i.v}` : i.debuff === 'jam' ? `JAM ${i.v}` : `PSN ${i.v}`,
+        color: '#68386c',
+        label: 'DEBUFF',
       };
     case 'charge':
-      return { icon: '⚡', text: 'Charging', tone: 'bg-amber-600' };
+      return { sprite: 'xmult', text: 'x2 NEXT', color: '#f77622', label: 'CHARGE' };
     case 'heal':
-      return { icon: '💚', text: `Heal ${i.v}`, tone: 'bg-emerald-600' };
+      return { sprite: 'heart', text: `${i.v}%`, color: '#3e8948', label: 'HEAL' };
   }
 }
 
-function ReelView({
-  c, i, selected, slotTarget, onTap,
-}: { c: CombatT; i: number; selected: boolean; slotTarget: boolean; onTap: () => void }) {
+function ReelView({ c, i, selected, slotTarget, onTap, h }: { c: CombatT; i: number; selected: boolean; slotTarget: boolean; onTap: () => void; h: number }) {
   const r = c.reels[i];
   const [spinning, setSpinning] = useState(false);
+  const [stopKey, setStopKey] = useState(0);
   const held = r.locked || !!r.forced;
   useEffect(() => {
     if (c.spinKey === 0 || held) return;
     setSpinning(true);
-    const t = setTimeout(() => setSpinning(false), 380 + i * 160);
+    const t = setTimeout(() => {
+      setSpinning(false);
+      setStopKey((k) => k + 1);
+    }, 300 + i * 140);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.spinKey]);
-  const [stopKey, setStopKey] = useState(0);
-  useEffect(() => {
-    if (!spinning) setStopKey((k) => k + 1);
-  }, [spinning]);
-  const blur = useMemo(() => {
-    const s = [...ALL_SYMS, ...ALL_SYMS];
-    return [...s, ...s];
-  }, []);
+  const blur = useMemo(() => [...SPIN_SYMS, ...SPIN_SYMS].sort(() => Math.random() - 0.5), []);
   const center = visibleSym(c, i);
-  const above = r.forced ? null : symAt(c, i, -1);
-  const below = r.forced ? null : symAt(c, i, 1);
+  const big = Math.round(h * 0.36);
+  const small = Math.round(h * 0.22);
   return (
     <button
       onClick={onTap}
-      className={`relative flex h-36 flex-1 flex-col overflow-hidden rounded-xl bg-gradient-to-b from-zinc-200 via-white to-zinc-200 ring-2 transition ${
-        selected ? 'ring-amber-400' : slotTarget ? 'ring-fuchsia-400 glow' : r.locked ? 'ring-sky-400' : 'ring-black/40'
-      }`}
+      className="relative flex-1 overflow-hidden"
+      style={{
+        height: h,
+        background: 'linear-gradient(#cfc6b8, #fff8ec 30%, #fff8ec 70%, #cfc6b8)',
+        boxShadow: `0 0 0 3px #140c1c, 0 0 0 6px ${selected ? '#fee761' : slotTarget ? '#c050ff' : r.locked ? '#2ce8f5' : '#3a2c55'}`,
+      }}
     >
       {spinning ? (
-        <div className="reel-scroll flex flex-col items-center text-3xl leading-[48px]">
-          {blur.map((s, k) => (
-            <span key={k}>{SYMBOLS[s].icon}</span>
+        <div className="reel-scroll flex flex-col items-center" style={{ gap: h * 0.08 }}>
+          {[...blur, ...blur].map((s, k) => (
+            <Sprite key={k} name={s} size={big} />
           ))}
         </div>
       ) : (
         <div key={stopKey} className="reel-stop flex h-full flex-col items-center justify-between py-1">
-          <span className="text-2xl opacity-30">{above ? SYMBOLS[above].icon : ''}</span>
-          <span className={`text-4xl ${r.forced ? 'drop-shadow-[0_0_8px_rgba(217,70,239,0.9)]' : ''}`}>{SYMBOLS[center].icon}</span>
-          <span className="text-2xl opacity-30">{below ? SYMBOLS[below].icon : ''}</span>
+          <span className="opacity-30">{!r.forced && <Sprite name={symAt(c, i, -1)} size={small} />}</span>
+          <span className={r.forced ? 'glow' : ''}>
+            <Sprite name={center} size={big} />
+          </span>
+          <span className="opacity-30">{!r.forced && <Sprite name={symAt(c, i, 1)} size={small} />}</span>
         </div>
       )}
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-12 -translate-y-1/2 border-y-2 border-amber-400/70 bg-amber-300/10" />
-      {r.locked && <span className="absolute right-1 top-1 text-sm">🔒</span>}
-      {r.forced && <span className="absolute left-1 top-1 rounded bg-fuchsia-500 px-1 text-[9px] font-bold text-white">FORCED</span>}
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 border-y-[3px] border-gold/80" style={{ height: big + 12 }} />
+      {r.locked && (
+        <span className="absolute right-0.5 top-0.5">
+          <Sprite name="lock" size={16} />
+        </span>
+      )}
+      {r.forced && <span className="absolute left-0 top-0 bg-violet px-1 font-pixel text-[6px] text-white">FORCED</span>}
     </button>
   );
 }
@@ -82,41 +93,79 @@ function ReelView({
 function DieView({ face, rollKey, used, selected, onTap, idx }: {
   face: CombatT['dice'][number]['face']; rollKey: number; used: boolean; selected: boolean; onTap: () => void; idx: number;
 }) {
-  const rolling = useAnimating(rollKey, 450 + idx * 120);
+  const rolling = useAnimating(rollKey, 420 + idx * 110);
   const [fake, setFake] = useState(0);
+  const [landKey, setLandKey] = useState(0);
   useEffect(() => {
-    if (!rolling) return;
-    const t = setInterval(() => setFake((n) => n + 1), 70);
+    if (!rolling) {
+      setLandKey((k) => k + 1);
+      return;
+    }
+    const t = setInterval(() => setFake((n) => n + 1), 60);
     return () => clearInterval(t);
   }, [rolling]);
-  const fakeIcons = ['⚔️', '🛡️', '🪙', '🧪', '✴️', '↕️'];
+  const fakes = ['dagger', 'shield', 'coin', 'poison', 'mult', 'gem', 'seven', 'heart'];
   return (
     <button
       onClick={onTap}
       disabled={used || rolling}
-      className={`flex h-16 w-16 flex-col items-center justify-center rounded-2xl border-2 bg-gradient-to-br from-white to-zinc-300 text-zinc-900 shadow-lg transition ${
-        selected ? 'border-amber-400 -translate-y-2 shadow-amber-400/40' : 'border-zinc-400'
-      } ${used ? 'opacity-25 grayscale' : ''} ${rolling ? 'tumble' : ''}`}
+      className={`flex h-14 w-14 items-center justify-center transition-transform ${selected ? '-translate-y-1.5' : ''} ${used ? 'opacity-25 grayscale' : ''}`}
+      style={{
+        background: 'linear-gradient(#ffffff, #d8d2e4)',
+        boxShadow: `0 0 0 3px #140c1c, inset 0 -4px 0 0 #a79cbc, 0 5px 0 0 rgba(0,0,0,.45)${selected ? ', 0 0 0 6px #fee761' : ''}`,
+      }}
     >
-      {rolling ? <span className="text-2xl">{fakeIcons[fake % fakeIcons.length]}</span> : <FaceChip face={face} />}
+      {rolling ? (
+        <span className="tumble">
+          <Sprite name={fakes[fake % fakes.length]} size={30} />
+        </span>
+      ) : (
+        <span key={landKey} className="land">
+          <FaceTile face={face} size={46} />
+        </span>
+      )}
     </button>
   );
 }
 
-export function CombatView({ run, dispatch, hitKey }: { run: Run; dispatch: (a: Action) => void; hitKey: number }) {
+function Chip({ sprite, text, color }: { sprite: string; text: string; color: string }) {
+  return (
+    <span className="flex items-center gap-1 bg-ink px-1.5 py-0.5 font-pixel text-[8px]" style={{ color }}>
+      <Sprite name={sprite} size={12} />
+      {text}
+    </span>
+  );
+}
+
+export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispatch: (a: Action) => void; hitKey: number; ringFx: FxEvent[] }) {
   const c = run.combat!;
+  const e = c.enemy;
   const [selDie, setSelDie] = useState<number | null>(null);
   const [selReel, setSelReel] = useState<number | null>(null);
-  const mods = ascensionMods(run.ascension);
-  const intent = intentView(c.enemy.intents[c.enemy.intentIdx], mods.dmgAdd, c.enemy.charged);
+  const [reelH, setReelH] = useState(150);
+  const intent = intentView(e.intents[e.intentIdx], e, run.ascension);
   const die = selDie !== null ? c.dice[selDie] : null;
   const slotSym = die && !die.used ? FACE_INFO[die.face.kind].slot : null;
   const enemyHit = useAnimating(hitKey, 300);
+  const pm = playerMult(run, c);
+
+  useEffect(() => {
+    const calc = () => setReelH(Math.max(84, Math.min(180, Math.round(window.innerHeight * 0.33))));
+    calc();
+    window.addEventListener('resize', calc);
+    return () => window.removeEventListener('resize', calc);
+  }, []);
 
   useEffect(() => {
     setSelDie(null);
     setSelReel(null);
   }, [c.rollKey, c.spinKey]);
+  useEffect(() => {
+    if (c.spinKey > 0) sfx.spin();
+  }, [c.spinKey]);
+  useEffect(() => {
+    if (c.rollKey > 0) sfx.roll();
+  }, [c.rollKey]);
 
   const tapReel = (i: number) => {
     if (selDie !== null && slotSym && !c.fired) {
@@ -127,107 +176,121 @@ export function CombatView({ run, dispatch, hitKey }: { run: Run; dispatch: (a: 
     setSelDie(null);
     setSelReel(selReel === i ? null : i);
   };
-
   const reel = selReel !== null ? c.reels[selReel] : null;
 
   return (
-    <div className="flex h-full flex-col gap-2 px-3 pb-3">
-      {/* Enemy */}
-      <div className="panel relative flex items-center gap-3 p-3">
-        <div className={`bob text-6xl ${enemyHit ? 'hit' : ''}`} data-fx="enemy">
-          {c.enemy.emoji}
-        </div>
-        <div className="flex flex-1 flex-col gap-1">
-          <div className="flex items-center justify-between">
-            <span className="font-black text-white">
-              {c.enemy.name}
-              {c.enemy.kind !== 'normal' && (
-                <span className={`ml-1 rounded px-1 text-[10px] uppercase ${c.enemy.kind === 'boss' ? 'bg-rose-600' : 'bg-amber-600'}`}>
-                  {c.enemy.kind}
-                </span>
-              )}
-            </span>
-            <span className={`rounded-lg px-2 py-0.5 text-xs font-bold text-white ${intent.tone} ${c.enemy.charged ? 'glow' : ''}`}>
-              {intent.icon} {intent.text}
-            </span>
-          </div>
-          <Bar value={c.enemy.hp} max={c.enemy.maxHp} color="bg-gradient-to-r from-rose-700 to-rose-500" />
-          <div className="flex gap-2 text-xs font-bold">
-            {c.enemy.block > 0 && <span className="text-sky-300">🛡️ {c.enemy.block}</span>}
-            {c.enemy.poison > 0 && <span className="text-lime-300">☠️ {c.enemy.poison}</span>}
-            {c.enemy.charged && <span className="text-amber-300">⚡ x2 next hit</span>}
-          </div>
-        </div>
-      </div>
-
-      {/* Status */}
-      <div className="flex items-center justify-between text-xs font-bold text-zinc-300">
-        <span title="Edge: Daggers landed. Each 2 Edge adds a hit to the next Dagger Barrage.">🔪 Edge {c.edge}</span>
-        <span>🔒 {c.locks}</span>
-        <span>↕️ {c.nudges}</span>
-        <span>🔄 {c.respins}</span>
-        {c.bonusFires > 0 && !c.fired && <span className="text-fuchsia-300">✨ Bonus spin</span>}
-        <span className="text-zinc-500">Turn {c.turn}</span>
-      </div>
-
-      {/* Reels */}
-      <div className="panel flex gap-2 bg-gradient-to-b from-amber-900/40 to-zinc-900 p-2">
-        {c.reels.map((_, i) => (
-          <ReelView key={i} c={c} i={i} selected={selReel === i} slotTarget={!!slotSym && !c.fired} onTap={() => tapReel(i)} />
-        ))}
-      </div>
-
-      {/* Context bar */}
-      <div className="min-h-[52px]">
-        {die && !die.used ? (
-          <div className="flex gap-2">
-            <button className="btn-gold flex-1 text-sm" onClick={() => { dispatch({ type: 'useDie', index: selDie! }); setSelDie(null); }}>
-              Use: {faceText(die.face)}
-            </button>
-            <div className="flex flex-1 items-center justify-center rounded-xl bg-fuchsia-500/20 px-2 text-center text-xs text-fuchsia-200">
-              {slotSym && !c.fired ? <>Tap a reel to force {SYMBOLS[slotSym].icon}</> : 'Cannot slot'}
+    <div className="grid h-full grid-cols-[minmax(170px,1fr)_minmax(280px,1.7fr)_minmax(170px,1fr)] gap-4 px-4 pb-3 pt-2">
+      {/* ---------------- LEFT: player & dice tray */}
+      <section className="px-panel flex min-h-0 flex-col gap-2 p-2.5">
+        <div className="flex items-center gap-2">
+          <Sprite name={ARCHETYPES[run.archetype].sprite} size={44} />
+          <div className="min-w-0 flex-1">
+            <div className="font-pixel text-[8px] text-gold">{ARCHETYPES[run.archetype].name.toUpperCase()}</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {c.playerBlock > 0 && <Chip sprite="shield" text={fmt(c.playerBlock)} color="#2ce8f5" />}
+              {c.playerPoison > 0 && <Chip sprite="poison" text={fmt(c.playerPoison)} color="#b6f05a" />}
+              {c.playerWeak > 0 && <Chip sprite="fist" text={`WEAK ${c.playerWeak}`} color="#c050ff" />}
             </div>
           </div>
-        ) : reel && !c.fired ? (
-          <div className="flex gap-2">
-            <button className="btn-ghost flex-1 text-sm" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: -1 })}>
-              ▲ Nudge
-            </button>
-            <button className="btn-ghost flex-1 text-sm" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: 1 })}>
-              ▼ Nudge
-            </button>
-            <button className="btn-ghost flex-1 text-sm" disabled={!reel.locked && c.locks <= 0} onClick={() => dispatch({ type: 'toggleLock', reel: selReel! })}>
-              {reel.locked ? '🔓 Unlock' : '🔒 Lock'}
-            </button>
-          </div>
-        ) : (
-          <div className="flex h-full items-center justify-center text-center text-xs text-zinc-400">
-            {c.fired ? 'Use remaining dice, then end your turn.' : 'Tap a die to use or slot it • tap a reel to nudge/lock • FIRE resolves the payline'}
-          </div>
-        )}
-      </div>
+        </div>
+        <div className="grid grid-cols-3 gap-1 font-pixel text-[7px]">
+          <span className="bg-ink px-1 py-1 text-center text-blood" title="Edge: every 2 adds a Barrage hit">EDGE {c.edge}</span>
+          <span className="bg-ink px-1 py-1 text-center text-[#f77622]" title="Power: flat damage per Dagger hit">POW {c.power}</span>
+          <span className="bg-ink px-1 py-1 text-center text-violet" title="Damage multiplier this turn">{fmtMult(pm)}</span>
+        </div>
+        <div className="font-pixel text-[7px] text-white/50">DICE TRAY</div>
+        <div className="grid grid-cols-2 place-items-center gap-3 py-1">
+          {c.dice.map((d, i) => (
+            <DieView key={i} idx={i} face={d.face} rollKey={c.rollKey} used={d.used} selected={selDie === i}
+              onTap={() => { setSelReel(null); setSelDie(selDie === i ? null : i); }} />
+          ))}
+        </div>
+        <div className="mt-auto min-h-[40px] text-[10px] leading-tight text-white/80">
+          {die && !die.used ? (
+            <div className="flex flex-col gap-1.5">
+              <span>{FACE_INFO[die.face.kind].desc}</span>
+              <button className="px-btn" onClick={() => { dispatch({ type: 'useDie', index: selDie! }); setSelDie(null); }}>
+                USE {faceText(die.face)}
+              </button>
+              {slotSym && !c.fired && <span className="blink font-pixel text-[7px] text-violet">OR TAP A REEL TO FORCE {SYMBOLS[slotSym].name.toUpperCase()}</span>}
+            </div>
+          ) : (
+            <span className="text-white/45">Tap a die: use it, or slot it into a reel.</span>
+          )}
+        </div>
+      </section>
 
-      {/* Dice */}
-      <div className="flex justify-center gap-3">
-        {c.dice.map((d, i) => (
-          <DieView key={i} idx={i} face={d.face} rollKey={c.rollKey} used={d.used} selected={selDie === i}
-            onTap={() => { setSelReel(null); setSelDie(selDie === i ? null : i); }} />
-        ))}
-      </div>
+      {/* ---------------- CENTER: slot machine */}
+      <section className="flex min-h-0 flex-col gap-2">
+        <RingRail run={run} dispatch={dispatch} fx={ringFx} compact />
+        <div className="relative p-2.5" style={{ background: 'linear-gradient(#e43b44, #9e2835)', boxShadow: '0 0 0 3px #140c1c, inset 0 3px 0 rgba(255,255,255,.3), 0 6px 0 rgba(0,0,0,.4)' }}>
+          <div className="mb-1.5 flex items-center justify-between font-pixel text-[8px] text-gold2 text-outline">
+            <span>★ REEL ROGUE ★</span>
+            <span className="flex gap-3">
+              <span title="Locks"><Sprite name="lock" size={12} /> {c.locks}</span>
+              <span title="Nudges"><Sprite name="arrows" size={12} /> {c.nudges}</span>
+              <span title="Respins"><Sprite name="clover" size={12} /> {c.respins}</span>
+            </span>
+          </div>
+          <div className="flex gap-2.5 bg-ink p-2">
+            {c.reels.map((_, i) => (
+              <ReelView key={i} c={c} i={i} h={reelH} selected={selReel === i} slotTarget={!!slotSym && !c.fired} onTap={() => tapReel(i)} />
+            ))}
+          </div>
+          {c.bonusFires > 0 && !c.fired && (
+            <div className="blink absolute -top-3 left-1/2 -translate-x-1/2 bg-violet px-2 py-1 font-pixel text-[8px] text-white">BONUS SPIN!</div>
+          )}
+        </div>
+        <div className="flex min-h-[36px] items-center gap-2">
+          {reel && !c.fired ? (
+            <>
+              <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: -1 })}>▲ NUDGE</button>
+              <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: 1 })}>▼ NUDGE</button>
+              <button className="px-btn btn-dark flex-1" disabled={!reel.locked && c.locks <= 0} onClick={() => dispatch({ type: 'toggleLock', reel: selReel! })}>{reel.locked ? 'UNLOCK' : 'LOCK'}</button>
+            </>
+          ) : (
+            <span className="w-full text-center text-[10px] text-white/45">
+              {c.fired ? 'Reels fired. Use leftover dice, then END TURN.' : 'Tap a reel to nudge / lock it. FIRE resolves the payline.'}
+            </span>
+          )}
+        </div>
+        <div className="mt-auto flex gap-3">
+          <button className="px-btn btn-dark w-32" disabled={c.fired || c.respins <= 0} onClick={() => dispatch({ type: 'respin' })}>RESPIN</button>
+          {c.fired ? (
+            <button className="px-btn btn-red flex-1 text-[12px]" onClick={() => dispatch({ type: 'endTurn' })}>END TURN ▶</button>
+          ) : (
+            <button className="px-btn glow flex-1 text-[12px]" onClick={() => dispatch({ type: 'fire' })}>FIRE{c.bonusFires > 0 ? ' AGAIN' : ''}!</button>
+          )}
+        </div>
+      </section>
 
-      <div className="mt-auto flex gap-2">
-        <button className="btn-ghost w-28" disabled={c.fired || c.respins <= 0} onClick={() => dispatch({ type: 'respin' })}>
-          🔄 Respin
-        </button>
-        {c.fired ? (
-          <button className="btn-red flex-1 text-lg" onClick={() => dispatch({ type: 'endTurn' })}>End Turn ▶</button>
-        ) : (
-          <button className="btn-gold glow flex-1 text-lg" onClick={() => dispatch({ type: 'fire' })}>
-            🎰 FIRE{c.bonusFires > 0 ? ' AGAIN' : ''}
-          </button>
-        )}
-      </div>
-      <div className="text-center text-[10px] text-zinc-500">{c.log[0]}</div>
+      {/* ---------------- RIGHT: enemy & intent */}
+      <section className="px-panel flex min-h-0 flex-col items-center gap-2 p-2.5">
+        <div className="flex w-full items-center justify-between gap-1">
+          <span className="truncate font-pixel text-[8px] text-white">{e.name.toUpperCase()}</span>
+          {e.kind !== 'normal' && (
+            <span className={`px-1 py-0.5 font-pixel text-[6px] ${e.kind === 'boss' ? 'bg-blood text-white' : 'bg-gold text-ink'}`}>{e.kind.toUpperCase()}</span>
+          )}
+        </div>
+        <div className="relative flex items-center justify-center px-3 py-1.5 font-pixel text-[9px] text-white text-outline" style={{ background: intent.color, boxShadow: '0 0 0 3px #140c1c' }}>
+          <span className={`flex items-center gap-1.5 ${e.charged ? 'blink' : ''}`}>
+            <Sprite name={intent.sprite} size={16} /> {intent.text}
+          </span>
+          <span className="absolute -bottom-2 left-1/2 h-0 w-0 -translate-x-1/2 border-x-[6px] border-t-[6px] border-x-transparent" style={{ borderTopColor: intent.color }} />
+        </div>
+        <div className={`flex flex-1 items-center justify-center ${enemyHit ? 'hit' : ''}`} data-fx="enemy">
+          <span className="bob">
+            <Sprite name={e.sprite} tint={e.tint} size={Math.min(132, Math.round(reelH * 0.85))} />
+          </span>
+        </div>
+        <Bar value={e.hp} max={e.maxHp} color="#e43b44" />
+        <div className="flex min-h-[18px] flex-wrap justify-center gap-1">
+          {e.block > 0 && <Chip sprite="shield" text={fmt(e.block)} color="#2ce8f5" />}
+          {e.poison > 0 && <Chip sprite="poison" text={fmt(e.poison)} color="#b6f05a" />}
+          {e.bleed > 0 && <Chip sprite="bleed" text={fmt(e.bleed)} color="#ff6b97" />}
+          {e.charged && <Chip sprite="xmult" text="x2" color="#f77622" />}
+        </div>
+      </section>
     </div>
   );
 }
