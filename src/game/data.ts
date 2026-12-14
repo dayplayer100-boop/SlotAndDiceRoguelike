@@ -1,4 +1,4 @@
-import type { ArchetypeId, Face, FaceKind, Intent, Sym } from './types';
+import type { ArchetypeId, Intent, Sym } from './types';
 
 export const RARITY = ['Gewöhnlich', 'Selten', 'Episch', 'Mythisch'] as const;
 export const RARITY_COLOR = ['#c2c3c7', '#2ce8f5', '#c050ff', '#feae34'];
@@ -34,41 +34,6 @@ export const SYMBOL_BASE: Record<Sym, number> = {
   bomb: 6, bolt: 4, star: 1, moon: 2, ice: 1, key: 1, vortex: 0, eye: 1, tiara: 5, bell: 2,
 };
 
-export const FACE_INFO: Record<FaceKind, { sprite: string; label: string; slot: Sym | null; desc: string }> = {
-  atk: { sprite: 'dagger', label: 'ANG', slot: 'dagger', desc: 'N Schaden (×MULTI). Walze: Dolch.' },
-  blk: { sprite: 'shield', label: 'BLK', slot: 'shield', desc: '+N Block. Walze: Schild.' },
-  gold: { sprite: 'coin', label: 'GOLD', slot: 'coin', desc: '+N Gold. Walze: Münze.' },
-  poison: { sprite: 'poison', label: 'GIFT', slot: 'poison', desc: 'N Gift. Walze: Gift.' },
-  wild: { sprite: 'mult', label: 'JOKER', slot: 'mult', desc: '+1 Nachdreh. Walze: Joker.' },
-  nudge: { sprite: 'arrows', label: 'STUPS', slot: null, desc: '+1 Stups-Ladung.' },
-  lock: { sprite: 'lock', label: 'HALT', slot: null, desc: '+1 Halte-Ladung.' },
-  heal: { sprite: 'heart', label: 'HEIL', slot: 'heart', desc: 'Heilt N. Walze: Herz.' },
-  blank: { sprite: 'blank', label: '—', slot: null, desc: 'Nichts.' },
-  xmult: { sprite: 'xmult', label: 'xMULTI', slot: null, desc: 'Diesen Zug aller Schaden ×(1+N%). Stapelt multiplikativ.' },
-  power: { sprite: 'fist', label: 'KRAFT', slot: null, desc: '+N Kraft in diesem Kampf: fester Bonus auf jeden Dolchtreffer.' },
-  bleed: { sprite: 'bleed', label: 'BLUT', slot: 'bleed', desc: 'N Blutung. Walze: Blut.' },
-  fire: { sprite: 'flame', label: 'FEUER', slot: 'flame', desc: 'N echter Schaden (×MULTI). Walze: Flamme.' },
-  gem: { sprite: 'gem', label: 'JUWEL', slot: 'gem', desc: '+N Gold. Walze: Juwel (echter Multiplikator).' },
-  skull: { sprite: 'skull', label: 'EXEK', slot: 'skull', desc: 'N% der max. LP des Gegners. Walze: Schädel.' },
-  clover: { sprite: 'clover', label: 'GLÜCK', slot: 'clover', desc: '+1 Nachdreh, +1 Stups. Walze: Klee.' },
-  seven: { sprite: 'seven', label: '777', slot: 'seven', desc: '+7 Gold. Walze: Glücks-7.' },
-  infuse: { sprite: 'infuse', label: 'INFUS', slot: 'gem', desc: 'Nutzen: entfernt dauerhaft eine Niete von einer Walze. Walze: erzwingt Juwel UND fügt es der Walze dauerhaft hinzu.' },
-  reroll: { sprite: 'die', label: 'NEUWURF', slot: null, desc: 'Wirft alle anderen ungenutzten Würfel neu.' },
-  bomb: { sprite: 'bomb', label: 'BOMBE', slot: 'bomb', desc: 'N echter Schaden (×MULTI), 1 Selbstschaden. Walze: Bombe.' },
-  bolt: { sprite: 'bolt', label: 'BLITZ', slot: 'bolt', desc: '2 Treffer à N, voll durchdringend (×MULTI). Walze: Blitz.' },
-  star: { sprite: 'star', label: 'STERN', slot: 'star', desc: '+1 Kraft und Zug-MULTI +N%. Walze: Stern.' },
-  moon: { sprite: 'moon', label: 'MOND', slot: 'moon', desc: '+N Block und halb so viel Heilung. Walze: Mond.' },
-  ice: { sprite: 'ice', label: 'EIS', slot: 'ice', desc: '+N Frost auf den Gegner. Walze: Eis.' },
-  key: { sprite: 'key', label: 'SCHLÜSSEL', slot: 'key', desc: '+1 Halten, +1 Nachdreh. Walze: Schlüssel.' },
-  vortex: { sprite: 'vortex', label: 'STRUDEL', slot: 'vortex', desc: 'Gift und Blutung am Gegner ×1.5. Walze: Strudel.' },
-  eye: { sprite: 'eye', label: 'AUGE', slot: 'eye', desc: '+N Schärfe. Walze: Auge.' },
-  tiara: { sprite: 'tiara', label: 'TIARA', slot: 'tiara', desc: '+N Gold, doppelt ab 100 Gold. Walze: Tiara.' },
-  bell: { sprite: 'bell', label: 'GLOCKE', slot: 'bell', desc: 'N Schaden pro verschiedenem Symbol auf den Walzen (×MULTI). Walze: Glocke.' },
-  bash: { sprite: 'shield', label: 'SCHILDSCHLAG', slot: null, desc: 'Schaden = dein aktueller Block (×MULTI).' },
-};
-
-export const f = (kind: FaceKind, v = 0): Face => ({ kind, v });
-
 export interface RelicDef {
   name: string;
   sprite: string;
@@ -85,7 +50,7 @@ export const RELICS: Record<string, RelicDef> = {
   gland: { name: 'Giftdrüse', sprite: 'poison', desc: 'Gift-Grundwert +1.', rarity: 0 },
   gear: { name: 'Ersatzzahnrad', sprite: 'arrows', desc: '+1 Stups pro Zug.', rarity: 0 },
   clamp: { name: 'Klemme', sprite: 'lock', desc: '+1 Halten pro Zug.', rarity: 0 },
-  loaded: { name: 'Gezinkter Würfel', sprite: 'die', desc: 'Angriffsseiten machen +2, wenn direkt genutzt.', rarity: 0 },
+  loaded: { name: 'Bleigewicht', sprite: 'lock', desc: 'Gehaltene Walzen: Symbol +2 Grundwert.', rarity: 0 },
   leech: { name: 'Egelglas', sprite: 'heart', desc: 'Herzsymbole heilen doppelt.', rarity: 0 },
   kindling: { name: 'Zunder', sprite: 'flame', desc: 'Flammen-Grundwert +2.', rarity: 0 },
   lancet: { name: 'Lanzette', sprite: 'bleed', desc: 'Blutungs-Grundwert +1.', rarity: 0 },
@@ -105,7 +70,7 @@ export const RELICS: Record<string, RelicDef> = {
   goldenGun: { name: 'Goldene Kanone', sprite: 'coin', desc: 'Aller Schaden ×(1 + ungenutztes Gold / 100).', rarity: 2 },
   echo: { name: 'Echokammer', sprite: 'seven', desc: 'Bis zu 2 zusätzliche Bonusdrehs pro Zug durch Kritische Ausbrüche.', rarity: 2 },
   catalyst: { name: 'Katalysator', sprite: 'poison', desc: 'Gift wirkt doppelt.', rarity: 2 },
-  infuser: { name: 'Infusor', sprite: 'infuse', desc: 'Jeder eingesetzte Würfel fügt sein Symbol dauerhaft der Walze hinzu.', rarity: 2 },
+  infuser: { name: 'Infusor', sprite: 'infuse', desc: 'Der 1. Stups pro Zug fügt das neue Symbol dauerhaft der Walze hinzu.', rarity: 2 },
   cloverEngine: { name: 'Klee-Motor', sprite: 'clover', desc: '3+ Klee-Kette: +3 Nachdrehs und +1 Bonus-Auslösung diesen Zug.', rarity: 2 },
   executioner: { name: 'Henker', sprite: 'skull', desc: 'Schädel-Grundwert 7% statt 4%.', rarity: 2 },
   mirrorShield: { name: 'Spiegelschild', sprite: 'shield', desc: 'Block von den Walzen wird mit MULTI multipliziert.', rarity: 2 },
@@ -154,7 +119,6 @@ export interface ArchetypeDef {
   cost: number;
   hp: number;
   gold: number;
-  dice: Face[][];
   reels: Sym[][];
   relics: string[];
 }
@@ -163,20 +127,12 @@ const STD_STRIP: Sym[] = ['dagger', 'dagger', 'dagger', 'shield', 'shield', 'coi
 
 export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   rogue: {
-    name: 'Schurke', sprite: 'rogue', desc: 'Ausgewogene Walzen und Würfel. Solider Start.', cost: 0, hp: 60, gold: 25,
-    dice: [
-      [f('atk', 3), f('atk', 4), f('blk', 3), f('blk', 4), f('nudge'), f('gold', 3)],
-      [f('atk', 3), f('atk', 5), f('blk', 4), f('lock'), f('poison', 2), f('wild')],
-    ],
+    name: 'Schurke', sprite: 'rogue', desc: 'Ausgewogene Walzen. Solider Start.', cost: 0, hp: 60, gold: 25,
     reels: [STD_STRIP, STD_STRIP, STD_STRIP],
     relics: [],
   },
   assassin: {
     name: 'Assassine', sprite: 'assassin', desc: 'Dolche und Blutung. Hagel ignoriert Rüstung. Zerbrechlich.', cost: 12, hp: 48, gold: 20,
-    dice: [
-      [f('atk', 4), f('atk', 5), f('power', 2), f('nudge'), f('bleed', 2), f('blk', 3)],
-      [f('atk', 3), f('wild'), f('lock'), f('blk', 4), f('atk', 4), f('nudge')],
-    ],
     reels: [
       ['dagger', 'dagger', 'dagger', 'dagger', 'shield', 'shield', 'bleed', 'blank'],
       ['dagger', 'dagger', 'dagger', 'dagger', 'shield', 'coin', 'blank', 'blank'],
@@ -186,10 +142,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   highroller: {
     name: 'Zocker', sprite: 'highroller', desc: 'Vier Walzen, Glücks-7en, Münzen und Nachdrehs. Kauf dich nach oben.', cost: 25, hp: 55, gold: 60,
-    dice: [
-      [f('gold', 4), f('atk', 4), f('blk', 4), f('wild'), f('seven'), f('lock')],
-      [f('atk', 3), f('atk', 5), f('gold', 3), f('blk', 3), f('clover'), f('nudge')],
-    ],
     reels: [
       ['dagger', 'dagger', 'coin', 'seven', 'shield', 'shield', 'mult', 'blank'],
       ['dagger', 'dagger', 'coin', 'coin', 'shield', 'seven', 'clover', 'blank'],
@@ -200,10 +152,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   alchemist: {
     name: 'Alchemist', sprite: 'alchemist', desc: 'Giftketten, Flammen und Heiltränke. Gewinnt auf lange Sicht.', cost: 40, hp: 58, gold: 30,
-    dice: [
-      [f('poison', 3), f('poison', 4), f('heal', 3), f('blk', 4), f('lock'), f('fire', 4)],
-      [f('poison', 2), f('blk', 5), f('heal', 4), f('wild'), f('nudge'), f('infuse')],
-    ],
     reels: [
       ['poison', 'poison', 'poison', 'shield', 'shield', 'dagger', 'flame', 'blank'],
       ['poison', 'poison', 'poison', 'shield', 'dagger', 'heart', 'mult', 'blank'],
@@ -213,10 +161,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   paladin: {
     name: 'Paladin', sprite: 'rogue@holy', desc: 'Schilde, Herzen und Mondlicht. Hält alles aus, schlägt mit Schildschlag zurück.', cost: 15, hp: 70, gold: 25,
-    dice: [
-      [f('blk', 5), f('blk', 6), f('bash'), f('heal', 3), f('moon', 4), f('atk', 4)],
-      [f('atk', 4), f('blk', 4), f('moon', 3), f('lock'), f('bash'), f('heal', 3)],
-    ],
     reels: [
       ['shield', 'shield', 'shield', 'moon', 'dagger', 'dagger', 'heart', 'blank'],
       ['shield', 'shield', 'moon', 'moon', 'dagger', 'heart', 'coin', 'blank'],
@@ -226,10 +170,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   pyro: {
     name: 'Pyromantin', sprite: 'alchemist@blood', desc: 'Flammen und Bomben. Echter Schaden, aber jede Explosion kostet LP.', cost: 20, hp: 62, gold: 25,
-    dice: [
-      [f('fire', 4), f('fire', 5), f('bomb', 6), f('blk', 4), f('nudge'), f('heal', 3)],
-      [f('bomb', 5), f('fire', 4), f('blk', 5), f('lock'), f('wild'), f('atk', 3)],
-    ],
     reels: [
       ['flame', 'flame', 'flame', 'bomb', 'shield', 'shield', 'heart', 'blank'],
       ['flame', 'flame', 'bomb', 'bomb', 'shield', 'dagger', 'blank', 'blank'],
@@ -239,10 +179,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   stormcaller: {
     name: 'Sturmrufer', sprite: 'assassin@frost', desc: 'Blitz und Eis. Durchdringt jeden Block, friert Gegner ein.', cost: 30, hp: 54, gold: 25,
-    dice: [
-      [f('bolt', 4), f('bolt', 5), f('ice', 2), f('blk', 4), f('nudge'), f('atk', 4)],
-      [f('ice', 3), f('bolt', 4), f('blk', 5), f('lock'), f('wild'), f('nudge')],
-    ],
     reels: [
       ['bolt', 'bolt', 'bolt', 'ice', 'shield', 'shield', 'dagger', 'blank'],
       ['bolt', 'bolt', 'ice', 'ice', 'shield', 'dagger', 'blank', 'blank'],
@@ -252,10 +188,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   astronomer: {
     name: 'Astronomin', sprite: 'alchemist@shadow', desc: 'Sterne bauen Kraft auf, Monde schützen. Wird mit jedem Zug stärker.', cost: 35, hp: 56, gold: 30,
-    dice: [
-      [f('star', 10), f('star', 10), f('moon', 4), f('atk', 4), f('nudge'), f('blk', 4)],
-      [f('atk', 3), f('atk', 5), f('moon', 3), f('lock'), f('star', 15), f('wild')],
-    ],
     reels: [
       ['star', 'star', 'dagger', 'dagger', 'dagger', 'moon', 'shield', 'blank'],
       ['star', 'dagger', 'dagger', 'moon', 'moon', 'shield', 'blank', 'blank'],
@@ -265,10 +197,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   jeweler: {
     name: 'Juwelierin', sprite: 'highroller@gilded', desc: 'Juwelen und Tiaras: echte Multiplikatoren und Goldregen.', cost: 45, hp: 52, gold: 50,
-    dice: [
-      [f('gem', 5), f('tiara', 6), f('atk', 4), f('blk', 4), f('lock'), f('xmult', 25)],
-      [f('atk', 4), f('atk', 5), f('gem', 4), f('blk', 4), f('tiara', 5), f('nudge')],
-    ],
     reels: [
       ['dagger', 'dagger', 'dagger', 'gem', 'tiara', 'shield', 'shield', 'blank'],
       ['dagger', 'dagger', 'gem', 'gem', 'tiara', 'shield', 'blank', 'blank'],
@@ -278,10 +206,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   bellringer: {
     name: 'Glöckner', sprite: 'rogue@shadow', desc: 'Je bunter die Walzen, desto lauter die Glocke. Lebt von Vielfalt.', cost: 50, hp: 60, gold: 30,
-    dice: [
-      [f('bell', 2), f('bell', 3), f('atk', 4), f('blk', 5), f('nudge'), f('gold', 4)],
-      [f('atk', 4), f('blk', 4), f('bell', 2), f('lock'), f('wild'), f('poison', 3)],
-    ],
     reels: [
       ['bell', 'bell', 'dagger', 'shield', 'coin', 'poison', 'flame', 'heart'],
       ['bell', 'dagger', 'dagger', 'shield', 'coin', 'gem', 'ice', 'blank'],
@@ -291,10 +215,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   locksmith: {
     name: 'Schlosser', sprite: 'highroller@shadow', desc: 'Schlüssel und Klee: hält, stupst und dreht, bis die Linie perfekt ist.', cost: 55, hp: 58, gold: 35,
-    dice: [
-      [f('key'), f('key'), f('atk', 5), f('blk', 4), f('nudge'), f('clover')],
-      [f('atk', 4), f('atk', 6), f('blk', 5), f('lock'), f('nudge'), f('key')],
-    ],
     reels: [
       ['dagger', 'dagger', 'dagger', 'key', 'shield', 'shield', 'clover', 'blank'],
       ['dagger', 'dagger', 'key', 'shield', 'shield', 'clover', 'blank', 'blank'],
@@ -305,10 +225,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   necro: {
     name: 'Totenbeschwörer', sprite: 'assassin@plague', desc: 'Schädel, Gift und Strudel: verwandelt Statuseffekte in Hinrichtungen.', cost: 65, hp: 55, gold: 25,
-    dice: [
-      [f('poison', 4), f('skull', 3), f('vortex'), f('blk', 4), f('nudge'), f('bleed', 3)],
-      [f('poison', 3), f('blk', 5), f('skull', 2), f('lock'), f('vortex'), f('heal', 3)],
-    ],
     reels: [
       ['poison', 'poison', 'poison', 'skull', 'shield', 'shield', 'vortex', 'blank'],
       ['poison', 'poison', 'skull', 'vortex', 'shield', 'bleed', 'blank', 'blank'],
@@ -318,10 +234,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   bomber: {
     name: 'Sprengmeister', sprite: 'rogue@blood', desc: 'Bomben und Blitze. Riskant, laut und tödlich.', cost: 75, hp: 66, gold: 30,
-    dice: [
-      [f('bomb', 6), f('bomb', 8), f('bolt', 4), f('blk', 5), f('heal', 4), f('nudge')],
-      [f('bolt', 5), f('bomb', 6), f('blk', 4), f('lock'), f('wild'), f('heal', 3)],
-    ],
     reels: [
       ['bomb', 'bomb', 'bomb', 'bolt', 'shield', 'shield', 'heart', 'blank'],
       ['bomb', 'bomb', 'bolt', 'bolt', 'shield', 'heart', 'blank', 'blank'],
@@ -331,10 +243,6 @@ export const ARCHETYPES: Record<ArchetypeId, ArchetypeDef> = {
   },
   seer: {
     name: 'Seherin', sprite: 'assassin@gilded', desc: 'Augen schärfen die Klinge: riesige Dolchhagel, wenige Züge.', cost: 90, hp: 50, gold: 30,
-    dice: [
-      [f('eye', 2), f('eye', 3), f('atk', 5), f('blk', 4), f('nudge'), f('power', 2)],
-      [f('atk', 4), f('atk', 6), f('eye', 2), f('lock'), f('wild'), f('blk', 4)],
-    ],
     reels: [
       ['dagger', 'dagger', 'dagger', 'eye', 'eye', 'shield', 'shield', 'blank'],
       ['dagger', 'dagger', 'dagger', 'eye', 'shield', 'shield', 'blank', 'blank'],
@@ -367,10 +275,10 @@ export const ENEMIES: { normal: EnemyDef[]; elite: EnemyDef[]; boss: EnemyDef[] 
       { name: 'Münz-Mimik', sprite: 'mimic', hp: 26, intents: [blk(6), atk(7), { type: 'debuff', debuff: 'jam', v: 1 }] },
       { name: 'Knochen-Croupier', sprite: 'skullEnemy', hp: 24, intents: [atk(6), { type: 'debuff', debuff: 'weak', v: 2 }, atk(4, 2)] },
       { name: 'Kröten-Buchmacher', sprite: 'toad', hp: 28, intents: [{ type: 'debuff', debuff: 'poison', v: 3 }, atk(6), blk(6)] },
-      { name: 'Würfeldieb', sprite: 'rat@shadow', hp: 24, intents: [steal(8), atk(4, 2), blk(5)] },
+      { name: 'Walzendieb', sprite: 'rat@shadow', hp: 24, intents: [steal(8), atk(4, 2), blk(5)] },
       { name: 'Glücksfrosch', sprite: 'toad@gilded', hp: 30, intents: [blk(7), atk(7), steal(6)] },
       { name: 'Frost-Mimik', sprite: 'mimic@frost', hp: 27, intents: [atk(5), { type: 'debuff', debuff: 'weak', v: 1 }, atk(8)] },
-      { name: 'Knochenwürfler', sprite: 'skullEnemy@blood', hp: 25, intents: [atk(3, 3), blk(5), atk(7)] },
+      { name: 'Knochenzocker', sprite: 'skullEnemy@blood', hp: 25, intents: [atk(3, 3), blk(5), atk(7)] },
     ],
     elite: [
       { name: 'Saalchef', sprite: 'ape', hp: 52, intents: [atk(9), { type: 'charge' }, atk(8), { type: 'attackBlock', v: 6, b: 8 }] },
@@ -381,7 +289,7 @@ export const ENEMIES: { normal: EnemyDef[]; elite: EnemyDef[]; boss: EnemyDef[] 
   {
     normal: [
       { name: 'Kartenhai', sprite: 'shark', hp: 40, intents: [atk(8), atk(4, 3), blk(9)] },
-      { name: 'Würfelgolem', sprite: 'golem', hp: 50, intents: [blk(12), atk(12), { type: 'debuff', debuff: 'weak', v: 2 }] },
+      { name: 'Münzgolem', sprite: 'golem', hp: 50, intents: [blk(12), atk(12), { type: 'debuff', debuff: 'weak', v: 2 }] },
       { name: 'Giftgeber', sprite: 'scorpion', hp: 42, intents: [{ type: 'debuff', debuff: 'poison', v: 5 }, atk(9), { type: 'attackBlock', v: 6, b: 6 }] },
       { name: 'Eishai', sprite: 'shark@frost', hp: 44, intents: [atk(5, 2), { type: 'debuff', debuff: 'weak', v: 2 }, atk(11)] },
       { name: 'Rubin-Golem', sprite: 'golem@blood', hp: 56, intents: [blk(14), { type: 'attackBlock', v: 9, b: 9 }, atk(14)] },
@@ -438,13 +346,6 @@ export const PACK_TIERS = [
   { name: 'Bronze', cost: 0 },
   { name: 'Silber', cost: 20 },
   { name: 'Gold', cost: 45 },
-];
-
-/** Face draft pools per tier (cumulative). */
-export const FACE_POOL: Face[][] = [
-  [f('atk', 4), f('atk', 5), f('blk', 4), f('blk', 5), f('gold', 4), f('poison', 3), f('nudge'), f('lock'), f('heal', 3), f('bleed', 3), f('fire', 4), f('power', 2), f('clover'), f('reroll'), f('bomb', 5), f('bolt', 3), f('moon', 3), f('ice', 2), f('key'), f('tiara', 4), f('star', 10), f('bash')],
-  [f('atk', 6), f('blk', 7), f('wild'), f('poison', 5), f('heal', 5), f('xmult', 25), f('gem', 5), f('seven'), f('skull', 3), f('infuse'), f('power', 3), f('bolt', 5), f('eye', 2), f('vortex'), f('bell', 2), f('bomb', 8), f('ice', 3)],
-  [f('atk', 8), f('blk', 9), f('xmult', 50), f('poison', 7), f('skull', 5), f('power', 5), f('infuse'), f('bell', 4), f('eye', 4), f('star', 30), f('bolt', 8)],
 ];
 
 export const SYMBOL_POOL: Sym[][] = [

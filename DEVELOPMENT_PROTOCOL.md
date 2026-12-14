@@ -2,7 +2,7 @@
 
 Projekt: **Reel Rogue** (Repo/Ordner `SlotAndDiceRoguelike`) · App-ID `app.reelrogue.game` · Stand: 2026-12-14
 Repository: https://github.com/dayplayer100-boop/SlotAndDiceRoguelike
-Genre: Mobile-Roguelike im Querformat — Würfel + Kampf-Slotwalzen + Dolch-Kombos + Booster-Packs + Ringe + Endlosmodus + Prestige.
+Genre: Mobile-Roguelike im Querformat — Kampf-Slotwalzen + Dolch-Kombos + Booster-Packs + Ringe + Endlosmodus + Prestige.
 Stack: React 19, Vite 8, Tailwind CSS 4, TypeScript 5.9 (strict), Vitest 5, Capacitor 9 (Android). Sprache: komplett Deutsch.
 
 ## 1. Status
@@ -18,7 +18,7 @@ Stack: React 19, Vite 8, Tailwind CSS 4, TypeScript 5.9 (strict), Vitest 5, Capa
 
 ```
 src/game/types.ts    Zustandstypen (GameState → Meta + Run → Combat), Save-Version 3
-src/game/data.ts     Inhalte: Symbole, Würfelseiten, Relikte, Helden, Gegner (3 Akte), Flüche, Draft-Pools
+src/game/data.ts     Inhalte: Symbole, Relikte, Helden, Gegner (3 Akte), Flüche, Draft-Pools
 src/game/rings.ts    25 Ringe + Ring-Pipeline applyRings() (links → rechts)
 src/game/engine.ts   reiner, deterministischer Reducer reduce(state, action); Seed-RNG (mulberry32) im State;
                      Gewinnlinie, Kampf, Gegner-KI, Karte, Laden, Schmiede, Packs, Endlos, Prestige, Speichern/Laden
@@ -35,18 +35,18 @@ src/App.tsx          useReducer + Autosave nach JEDER Aktion, FX-Ebene (Popups, 
 
 ## 3. Kunststil: Option B — 16-Bit-Pixel-Arcade
 
-Gewählt, weil: (1) Sprites werden als Code-Raster erzeugt → gestochen scharf auf jeder Pixeldichte, ohne Bild-Assets und ohne Lizenzfragen; (2) Pixel-Look passt zum Spielautomaten-/Arcade-Thema und zu „stepped“ Animationen (Walzen-Stopp, Würfel-Rollen), die sich knackig anfühlen; (3) im Querformat mit kleinen Elementen bleibt Pixel-Art besser lesbar als detailreiche Cartoon-Zeichnungen; (4) Farbvarianten (z. B. Ringe nach Seltenheit, Pest-Gegner) kosten nur eine Paletten-Umfärbung.
+Gewählt, weil: (1) Sprites werden als Code-Raster erzeugt → gestochen scharf auf jeder Pixeldichte, ohne Bild-Assets und ohne Lizenzfragen; (2) Pixel-Look passt zum Spielautomaten-/Arcade-Thema und zu „stepped“ Animationen (Walzen-Stopp), die sich knackig anfühlen; (3) im Querformat mit kleinen Elementen bleibt Pixel-Art besser lesbar als detailreiche Cartoon-Zeichnungen; (4) Farbvarianten (z. B. Ringe nach Seltenheit, Pest-Gegner) kosten nur eine Paletten-Umfärbung.
 Juice: Popups („KRIT!“, „KOMBO x3!“, „×4!“), Screenshake, Partikel, Folien-Pack mit Aufreiß-Animation, CRT-Scanlines, Chiptune-Sounds.
 
 ## 4. Layout (erzwungenes Querformat)
 
-`android:screenOrientation="sensorLandscape"`. Arena: **links** Held + Würfelschale, **Mitte** Ringleiste + Slotautomat (Walzenhöhe dynamisch aus Bildschirmhöhe) + Stups/Halten/Nachdrehen/LOS!, **rechts** Gegner + Absicht + LP. Im Browser-Hochformat erscheint „GERÄT DREHEN“.
+`android:screenOrientation="sensorLandscape"`. Arena: **links** Held + Skill/Ult + Kampf-Log, **Mitte** Ringleiste + Slotautomat (Walzenhöhe dynamisch aus Bildschirmhöhe) + Stups/Halten/Nachdrehen/LOS!, **rechts** Gegner + Absicht + LP. Im Browser-Hochformat erscheint „GERÄT DREHEN“.
 
 ## 5. Schadensformeln
 
 Ketten = gleiche Nachbarsymbole auf der Gewinnlinie; Joker verbinden, Nieten unterbrechen. `comboMult(n)`: 1 → 1, 2 → 1.25, 3 → 1.75, 4 → 2.25, 5 → 3.
 **Additiv** (zuerst): Grundwert × Symbolstufe × n × (comboMult + Joker-Bonus) + Kraft pro Dolchtreffer + Blutung pro Treffer.
-**Multiplikativ** (danach): MULTI = Zug-Multi (×MULTI-Würfel) × Dauer-Multi (Aufsteigender Stern) × Spielerkrone × Goldene Kanone × Schwäche (0.75) × Juwel-Ketten × Glücks-7-Jackpot.
+**Multiplikativ** (danach): MULTI = Zug-Multi (Skills/Ults, Singularitäts-Kern) × Dauer-Multi (Aufsteigender Stern) × Spielerkrone × Goldene Kanone × Schwäche (0.75) × Juwel-Ketten × Glücks-7-Jackpot.
 **Ringe** (zuletzt): Pipeline von links nach rechts auf den Schadenspool der Auslösung; Faktor skaliert jeden Treffer.
 - Dolchhagel (n ≥ 2): Schärfe += n; Treffer = n + ⌊Schärfe/2⌋; 50% durchdringend (Sägeklinge 100%).
 - Juwel: ×(1 + 0.25 · Juwelen · comboMult). Schädel: 4% (Henker 7%) der max. LP pro Symbol × MULTI. Flamme: echter Schaden. Glücks-7: 3/4/5 in Reihe = ×3/×5/×7.
@@ -96,56 +96,23 @@ Wachsende Ringe (Tüftler, Sammler, Unendlichkeit) speichern ihren Zuwachs im Ru
 - **Tiara** — +5 Gold pro Symbol (×Kombo). 3+: Gold dieser Auslösung ×2.
 - **Glocke** — 2 echter Schaden pro verschiedenem Symbol auf der Linie, je Glocke (×Kombo, ×MULTI).
 
-### Würfelseiten (30)
-
-- **ANG** — N Schaden (×MULTI). Walze: Dolch.
-- **BLK** — +N Block. Walze: Schild.
-- **GOLD** — +N Gold. Walze: Münze.
-- **GIFT** — N Gift. Walze: Gift.
-- **JOKER** — +1 Nachdreh. Walze: Joker.
-- **STUPS** — +1 Stups-Ladung.
-- **HALT** — +1 Halte-Ladung.
-- **HEIL** — Heilt N. Walze: Herz.
-- **—** — Nichts.
-- **xMULTI** — Diesen Zug aller Schaden ×(1+N%). Stapelt multiplikativ.
-- **KRAFT** — +N Kraft in diesem Kampf: fester Bonus auf jeden Dolchtreffer.
-- **BLUT** — N Blutung. Walze: Blut.
-- **FEUER** — N echter Schaden (×MULTI). Walze: Flamme.
-- **JUWEL** — +N Gold. Walze: Juwel (echter Multiplikator).
-- **EXEK** — N% der max. LP des Gegners. Walze: Schädel.
-- **GLÜCK** — +1 Nachdreh, +1 Stups. Walze: Klee.
-- **777** — +7 Gold. Walze: Glücks-7.
-- **INFUS** — Nutzen: entfernt dauerhaft eine Niete von einer Walze. Walze: erzwingt Juwel UND fügt es der Walze dauerhaft hinzu.
-- **NEUWURF** — Wirft alle anderen ungenutzten Würfel neu.
-- **BOMBE** — N echter Schaden (×MULTI), 1 Selbstschaden. Walze: Bombe.
-- **BLITZ** — 2 Treffer à N, voll durchdringend (×MULTI). Walze: Blitz.
-- **STERN** — +1 Kraft und Zug-MULTI +N%. Walze: Stern.
-- **MOND** — +N Block und halb so viel Heilung. Walze: Mond.
-- **EIS** — +N Frost auf den Gegner. Walze: Eis.
-- **SCHLÜSSEL** — +1 Halten, +1 Nachdreh. Walze: Schlüssel.
-- **STRUDEL** — Gift und Blutung am Gegner ×1.5. Walze: Strudel.
-- **AUGE** — +N Schärfe. Walze: Auge.
-- **TIARA** — +N Gold, doppelt ab 100 Gold. Walze: Tiara.
-- **GLOCKE** — N Schaden pro verschiedenem Symbol auf den Walzen (×MULTI). Walze: Glocke.
-- **SCHILDSCHLAG** — Schaden = dein aktueller Block (×MULTI).
-
 ### Relikte (52)
 
-- **Gewöhnlich:** Wetzstein (Dolch-Grundschaden +1.); Eisenniete (Schild-Grundwert +1.); Glücksmünze (Münzketten geben +50% Gold.); Giftdrüse (Gift-Grundwert +1.); Ersatzzahnrad (+1 Stups pro Zug.); Klemme (+1 Halten pro Zug.); Gezinkter Würfel (Angriffsseiten machen +2, wenn direkt genutzt.); Egelglas (Herzsymbole heilen doppelt.); Zunder (Flammen-Grundwert +2.); Lanzette (Blutungs-Grundwert +1.); Lunte (Bomben-Grundwert +3.); Kupferdraht (Blitz-Grundwert +2.); Sternkarte (Sterne geben +1 zusätzliche Kraft pro Kette.); Schlafmütze (Mond heilt doppelt.); Frostamulett (Eis gibt +1 Frost zusätzlich pro Kette.); Schlüsselbund (Schlüssel geben zusätzlich +1 Stups pro Symbol.)
+- **Gewöhnlich:** Wetzstein (Dolch-Grundschaden +1.); Eisenniete (Schild-Grundwert +1.); Glücksmünze (Münzketten geben +50% Gold.); Giftdrüse (Gift-Grundwert +1.); Ersatzzahnrad (+1 Stups pro Zug.); Klemme (+1 Halten pro Zug.); Bleigewicht (Gehaltene Walzen: Symbol +2 Grundwert.); Egelglas (Herzsymbole heilen doppelt.); Zunder (Flammen-Grundwert +2.); Lanzette (Blutungs-Grundwert +1.); Lunte (Bomben-Grundwert +3.); Kupferdraht (Blitz-Grundwert +2.); Sternkarte (Sterne geben +1 zusätzliche Kraft pro Kette.); Schlafmütze (Mond heilt doppelt.); Frostamulett (Eis gibt +1 Frost zusätzlich pro Kette.); Schlüsselbund (Schlüssel geben zusätzlich +1 Stups pro Symbol.)
 - **Selten:** Zweiter Atem (+1 Nachdreh pro Zug.); Barrikade (Behält 50% des Blocks zwischen Zügen.); Sägeklinge (Dolchhagel ignoriert Block vollständig.); Jackpot-Glocke (Kritische Ausbrüche heilen 4 LP.); Midas-Schneide (+1 Gold pro verbrauchter Schärfe.); Scharfer Geist (Jeder Kampf beginnt mit 3 Schärfe.); Sparschwein (Nach jedem Kampf 10% Zinsen auf Gold (max. 25).); Blutsturz (Blutung sinkt nicht mehr.); Giftklinge (Jeder Dolchhagel-Treffer gibt 1 Gift.); Sprengschild (Bomben verursachen keinen Selbstschaden mehr.); Drittes Auge (Augen geben doppelte Schärfe.); Sturmstab (Jede Blitzkette trifft 2× zusätzlich.); Kronschatz (Tiara-Gold +100%.); Glockenseil (Glocke: 4 statt 2 Schaden pro verschiedenem Symbol.)
-- **Episch:** Wildes Herz (Joker geben +1.0 Kombo-Multiplikator statt +0.5.); Extra-Walze (Fügt eine Walze hinzu (max. 5).); Goldene Kanone (Aller Schaden ×(1 + ungenutztes Gold / 100).); Echokammer (Bis zu 2 zusätzliche Bonusdrehs pro Zug durch Kritische Ausbrüche.); Katalysator (Gift wirkt doppelt.); Infusor (Jeder eingesetzte Würfel fügt sein Symbol dauerhaft der Walze hinzu.); Klee-Motor (3+ Klee-Kette: +3 Nachdrehs und +1 Bonus-Auslösung diesen Zug.); Henker (Schädel-Grundwert 7% statt 4%.); Spiegelschild (Block von den Walzen wird mit MULTI multipliziert.); Gletscher (Frost am Gegner sinkt nicht mehr.); Mahlstrom (Strudel zählt wie eine Kette mit 1 Symbol mehr.); Kriegskasse (Jeder Kampf beginnt mit Block = 20% deines Golds (max. 50).); Dornenpanzer (Geblockter Schaden trifft den Gegner zu 50% zurück.)
+- **Episch:** Wildes Herz (Joker geben +1.0 Kombo-Multiplikator statt +0.5.); Extra-Walze (Fügt eine Walze hinzu (max. 5).); Goldene Kanone (Aller Schaden ×(1 + ungenutztes Gold / 100).); Echokammer (Bis zu 2 zusätzliche Bonusdrehs pro Zug durch Kritische Ausbrüche.); Katalysator (Gift wirkt doppelt.); Infusor (Der 1. Stups pro Zug fügt das neue Symbol dauerhaft der Walze hinzu.); Klee-Motor (3+ Klee-Kette: +3 Nachdrehs und +1 Bonus-Auslösung diesen Zug.); Henker (Schädel-Grundwert 7% statt 4%.); Spiegelschild (Block von den Walzen wird mit MULTI multipliziert.); Gletscher (Frost am Gegner sinkt nicht mehr.); Mahlstrom (Strudel zählt wie eine Kette mit 1 Symbol mehr.); Kriegskasse (Jeder Kampf beginnt mit Block = 20% deines Golds (max. 50).); Dornenpanzer (Geblockter Schaden trifft den Gegner zu 50% zurück.)
 - **Mythisch:** Manipulierter Automat (Glücks-7-Jackpot schon ab 2 in Reihe (×2).); Unendliche Schneide (Schärfe wird nie zurückgesetzt.); Spielerkrone (Aller Schaden ×2.); Phiole der Weisen (Gift und Blutung von den Walzen sind ×MULTI.); Aufsteigender Stern (Jeder Kritische Ausbruch gibt dauerhaft ×1.05 MULTI für diesen Lauf.); Schwarzes Loch (Nieten werden zu Jokern.); Supernova (Bomben-Ketten ab 3 verdreifachen den MULTI dieser Auslösung.); Finsternis (Block aus Mond-Symbolen trifft den Gegner zusätzlich als echter Schaden.); Chronos-Uhr (+1 Bonus-Auslösung und +1 Nachdreh in jedem Zug.)
 
 ### Ringe (41)
 
 - **Gewöhnlich (40 G):** Kupferreif (+3 Schaden pro Treffer.); Eisenschlinge (+10 fester Schaden.); Jadering (×1.5 Schaden, wenn eine 2er-Kette (oder länger) fällt.); Kupferspule (×1.2 Schaden. Immer.); Bollwerkring (+50% deines aktuellen Blocks als fester Schaden.); Stachelring (+1 Schaden pro Treffer je 3 Blutung am Gegner.); Frostreif (×1.5 Schaden, wenn der Gegner Frost hat.); Silberschlinge (+2 fester Schaden pro erreichter Ebene.); Rubinreif (×1.4 Schaden bei vollen LP.); Sternreif (+Kraft als Bonus pro Treffer (zählt doppelt).)
-- **Selten (70 G):** Ring des Alphas (×4 Schaden bei der ersten Auslösung jedes Kampfes.); Siegel des letzten Gefechts (×5 Schaden unter 25% LP; sonst ×2 beim letzten Dreh (keine Nachdrehs mehr).); Zwillingszahn-Ring (×2 Schaden für jedes benachbarte Dolchpaar auf der Gewinnlinie (stapelt multiplikativ).); Minimalistenreif (×3 Schaden, wenn deine Walzen höchstens 3 verschiedene Symbole enthalten (Nieten zählen nicht).); Glückssieben-Reif (×7 Schaden, wenn die Augen deiner Würfel genau 7 oder 21 ergeben.); Midasring (+×0.25 Multiplikator je 25 ungenutztes Gold.); Glaskanonen-Reif (×3 Schaden. 15% Chance, nach jedem gewonnenen Kampf zu zerbrechen.); Sturmring (×2 Schaden, wenn ein Blitz auf der Gewinnlinie liegt.); Zünderring (×1.5 Schaden pro Bombe auf der Gewinnlinie (stapelt).); Spiegelring (Löst den Ring direkt RECHTS davon schon vorher einmal aus.); Zockerring (50%: ×3 Schaden, sonst ×0.75.); Ungerader Reif (×2.5 Schaden, wenn die Würfelsumme ungerade ist.)
+- **Selten (70 G):** Ring des Alphas (×4 Schaden bei der ersten Auslösung jedes Kampfes.); Siegel des letzten Gefechts (×5 Schaden unter 25% LP; sonst ×2 beim letzten Dreh (keine Nachdrehs mehr).); Zwillingszahn-Ring (×2 Schaden für jedes benachbarte Dolchpaar auf der Gewinnlinie (stapelt multiplikativ).); Minimalistenreif (×3 Schaden, wenn deine Walzen höchstens 3 verschiedene Symbole enthalten (Nieten zählen nicht).); Glückssieben-Reif (×7 Schaden, wenn mindestens 2 Glücks-7 auf der Gewinnlinie liegen.); Midasring (+×0.25 Multiplikator je 25 ungenutztes Gold.); Glaskanonen-Reif (×3 Schaden. 15% Chance, nach jedem gewonnenen Kampf zu zerbrechen.); Sturmring (×2 Schaden, wenn ein Blitz auf der Gewinnlinie liegt.); Zünderring (×1.5 Schaden pro Bombe auf der Gewinnlinie (stapelt).); Spiegelring (Löst den Ring direkt RECHTS davon schon vorher einmal aus.); Zockerring (50%: ×3 Schaden, sonst ×0.75.); Ungerader Reif (×2.5 Schaden in ungeraden Zügen.)
 - **Episch (115 G):** Echoring (Löst den Ring direkt links davon erneut aus.); Tüftlerring (Wächst dauerhaft um +×0.1 bei jedem Stups einer Walze.); Sammlerring (Wächst dauerhaft um +×0.15 für jedes geöffnete Booster-Pack.); Blutpakt (×2.5 Schaden, aber du verlierst 2 LP pro Auslösung.); Giftsiegel (+1 Schaden pro Treffer je 2 Gift am Gegner.); Kritkrone (×2 Schaden für jede 3er-Kette (oder länger) dieser Auslösung (stapelt).); Paarring (×1.5 für jede 2er-Kette (oder länger) dieser Auslösung (stapelt).); Sanduhrring (×(1 + 0.25 pro Zug in diesem Kampf). Lange Kämpfe lohnen sich.); Vampirring (×1.5 Schaden und heilt 1 LP pro Auslösung.); Prismenring (×1.2 pro verschiedenem Symbol auf der Gewinnlinie.); Kopfgeldring (Wächst dauerhaft um +×0.1 für jeden besiegten Gegner.)
 - **Mythisch (185 G):** Unendlichkeitsschleife (Wächst dauerhaft um +×0.25 bei jedem Kritischen Ausbruch.); Ouroboros (×(Anzahl angelegter Ringe).); Singularität (Wendet den bisherigen Ring-Multiplikator ein zweites Mal an (quadriert ihn).); Goldener Schnitt (×1.618 für jeden Ring LINKS davon.); Leerenreif (×(1 + 1.5 pro freiem Ringplatz). Weniger ist mehr.); Königsring (×2 für jeden mythischen Ring auf der Leiste (inkl. sich selbst).); Ewigkeitsreif (Wächst dauerhaft um +×0.5 pro besiegtem Boss. Startet bei ×1.5.); Phönixreif (Würdest du sterben, lebst du mit 50% LP wieder auf. Der Ring verbrennt.)
 
 ### Helden
 
-- **Schurke** (0 Splitter, 60 LP, 25 G) — Ausgewogene Walzen und Würfel. Solider Start.
+- **Schurke** (0 Splitter, 60 LP, 25 G) — Ausgewogene Walzen. Solider Start.
 - **Assassine** (12 Splitter, 48 LP, 20 G) — Dolche und Blutung. Hagel ignoriert Rüstung. Zerbrechlich.
 - **Zocker** (25 Splitter, 55 LP, 60 G) — Vier Walzen, Glücks-7en, Münzen und Nachdrehs. Kauf dich nach oben.
 - **Alchemist** (40 Splitter, 58 LP, 30 G) — Giftketten, Flammen und Heiltränke. Gewinnt auf lange Sicht.
@@ -182,8 +149,8 @@ Wachsende Ringe (Tüftler, Sammler, Unendlichkeit) speichern ihren Zuwachs im Ru
 
 ### Gegner
 
-- **Akt 1:** Walzenratte (22), Münz-Mimik (26), Knochen-Croupier (24), Kröten-Buchmacher (28), Würfeldieb (24), Glücksfrosch (30), Frost-Mimik (27), Knochenwürfler (25) · Elite: Saalchef (52), Croupier-Gorilla (56) · Boss: Frostbank (90), Die Bank (85)
-- **Akt 2:** Kartenhai (40), Würfelgolem (50), Giftgeber (42), Eishai (44), Rubin-Golem (56), Schattenskorpion (40) · Elite: Zwillingsnarr (85), Goldnarr (90) · Boss: Goldene Fortuna (160), Lady Fortuna (150)
+- **Akt 1:** Walzenratte (22), Münz-Mimik (26), Knochen-Croupier (24), Kröten-Buchmacher (28), Walzendieb (24), Glücksfrosch (30), Frost-Mimik (27), Knochenzocker (25) · Elite: Saalchef (52), Croupier-Gorilla (56) · Boss: Frostbank (90), Die Bank (85)
+- **Akt 2:** Kartenhai (40), Münzgolem (50), Giftgeber (42), Eishai (44), Rubin-Golem (56), Schattenskorpion (40) · Elite: Zwillingsnarr (85), Goldnarr (90) · Boss: Goldene Fortuna (160), Lady Fortuna (150)
 - **Akt 3:** Tresorgeist (62), Eisen-Türsteher (75), Pestbankier (66), Pestgeist (64), Goldroboter (80), Höllenrad (70) · Elite: Jackpot-Hydra (130), Frostdrache (125) · Boss: Schattenfürst (250), Der Ewige Geber (240)
 
 ## 8b. Updates & Einstellungen
@@ -208,9 +175,9 @@ Vier eigene Tracks mit Teilen A/B/C und Arrangement von ~1–1,5 Min.; jeder zwe
 
 Daten: `src/game/progression.ts` (alle Texte deutsch, Name ≤ 22, Beschreibung ≤ 110 Zeichen – per Test geprüft). Logik: `engine.ts`, UI: `components/Progression.tsx`.
 
-- **P1 Skills & Ults:** je Held 1 Skill (Abklingzeit, ggf. Gold/LP-Kosten, Ziel Würfel/Walze) + 1 Ultimative (Ladung 100: +25 je Kritischer Ausbruch, +20 je Kill → in den nächsten Kampf, +10 je genutztem/gesetztem Würfel; max. 1×/Zug). HUD links: 3px-EP-Leiste, SKILL- und ULT-Taste 44×44. Zielwahl: Würfel/Walze antippen, Symbolwahl per Fenster (Dietrich, Vorsehung). Dritter Blick würfelt die nächsten 2 Drehs vorab (deterministisch, `combat.foresight`).
+- **P1 Skills & Ults:** je Held 1 Skill (Abklingzeit, ggf. Gold/LP-Kosten, Ziel Walze) + 1 Ultimative (Ladung 100: +25 je Kritischer Ausbruch, +20 je Kill → in den nächsten Kampf, +15 je Auslösung; max. 1×/Zug). HUD links: 3px-EP-Leiste, SKILL- und ULT-Taste 44×44. Zielwahl: Walze antippen, Symbolwahl per Fenster (Dietrich, Vorsehung). Dritter Blick würfelt die nächsten 2 Drehs vorab (deterministisch, `combat.foresight`).
 - **P2 Stufen & 48 Talente:** EP je Kill `(10 + 3·Ebene) × (Elite 2 / Boss 3)`, +5 je Auslösung mit 4er/5er-Kette; `xpToNext = 25 + 15·lv + 5·lv²`. Aufstieg → 1-aus-3-Wahl auf dem Siegbildschirm (2 nach Build-Tags gewichtet, 1 zufällig); Einsammeln erst nach der Wahl. 12 Tags × 4 Talente mit Rängen.
-- **P3 Casino-Lizenz:** L0 (5) + 4 Äste × 8 Knoten (8/12/25★/18/22/28/45★/60) = 877 Splitter. Neue Aktionen dafür: Laden neu auslegen (T2 gratis), Pack neu würfeln (T3), Schmiedepass (T6), Fluchbrecher-Ware (S3), Teufelspakt bei Boss-Truhe (S7), Walzentausch ⇄ (M7), Stups ±2 (M3), Skill-Reset für 5 LP (S5), Zweites Leben (S8). **Meisterschaft** pro Held: EP = Score/3 je Lauf; St 2/3/4/5 bei 100/300/600/1000 (Alt-Würfel B, Signatur-Ring, Skill −1 CD, Gold-Skin + 5% Splitter).
+- **P3 Casino-Lizenz:** L0 (5) + 4 Äste × 8 Knoten (8/12/25★/18/22/28/45★/60) = 877 Splitter. Neue Aktionen dafür: Laden neu auslegen (T2 gratis), Pack neu würfeln (T3), Schmiedepass (T6), Fluchbrecher-Ware (S3), Teufelspakt bei Boss-Truhe (S7), Walzentausch ⇄ (M7), Stups ±2 (M3), Skill-Reset für 5 LP (S5), Zweites Leben (S8). **Meisterschaft** pro Held: EP = Score/3 je Lauf; St 2/3/4/5 bei 100/300/600/1000 (Alt-Walze B, Signatur-Ring, Skill −1 CD, Gold-Skin + 5% Splitter).
 - **P4 Sets & Evolutionen:** Relikte/Ringe tragen Tags; Sets Feuer/Klinge/Gift/Sturm/Gold&Juwel wirken ab 3/5/7 Teilen. 12 Evolutionen verwandeln Teile automatisch (Prüfung bei Kampfende, Bildschirmwechsel, Talentwahl); entwickelte Relikte erben die Effekte ihrer Bestandteile (`EVOLVED_INCLUDES`), ihre Bestandteile tauchen danach nicht mehr in Packs auf.
 - **Ringe:** Echo/Spiegel/Endlos-Spiegel lösen nie andere Kopier-Ringe aus (`visited`-Set) → keine Endlosschleifen.
 - **Bot-Sim:** `tests/progression.test.ts` spielt alle 14 Helden × 3 Seeds ohne und mit voller Lizenz (nutzt Skills/Ults/Talente), prüft Abschluss ohne Fehler/NaN und gibt die erreichten Ebenen aus. Stand: ohne Lizenz meist Ebene 4–27, mit voller Lizenz 10–40. Totenbeschwörer/Schlosser/Seherin ohne Lizenz für den simplen Bot am schwächsten (Balancing offen).
@@ -246,3 +213,4 @@ CI: Tests → Web-Build → `cap sync` → `assembleDebug` → Artefakt + Pre-Re
 12. Zurück-Taste „◀ ZURÜCK“ in jedem Fenster, „◀ MENÜ“ im Kopf, Android-Hardware-Zurück (`@capacitor/app`).
 13. Spec P1–P4: 14 Skills + 14 Ults mit HUD, Stufen + 48 Talente, Casino-Lizenz (33 Knoten) + Helden-Meisterschaft, Set-Boni, 12 Evolutionen, Bot-Sim; Save-Version 4 mit Migration. Fix: Start-Block (Kriegskasse/Festung) ging in Zug 1 verloren.
 14. In-App-Update: APK-Download + Installer direkt aus der App, fester Debug-Signaturschlüssel für alle Builds.
+15. Würfel entfernt (Spielerwunsch: Würfel + Walzen war zu viel). Zug = Walzen drehen → halten/stupsen/nachdrehen → LOS!. Entfernt: Würfelseiten, Würfel-Packs, Würfel verbessern/Extra-Würfel, Würfel verschmelzen. Ersetzt: Meisterschaft 2 = alternative Startwalze, Skills Schurke (Gezinkte Walze) und Astronomin (Konstellation: Stern erzwingen), Schurken-Ult (Symbol der 1. Walze), Würfel-Talente → Drehen-Talente (Politur, Drehschild, Schwere Hand, Glücksstart), Lizenz K3 + Infusor über Stupser, Relikt Bleigewicht, Ringe Glückssieben (2× Glücks-7) und Ungerader Reif (ungerade Züge). Ult lädt +15 je Auslösung. Gratis-Pack normaler Kämpfe: Walzen 70% / Ring 30%. SAVE_VERSION 5: Meta bleibt, laufender Lauf aus der Würfel-Version wird verworfen. Bot-Sim: Ø 15,0 Ebenen ohne / 24,3 mit voller Lizenz (vorher 14,9 / 22,3).

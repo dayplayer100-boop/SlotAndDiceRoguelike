@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Sprite } from '../art/Sprite';
-import { FACE_INFO, RARITY, RARITY_COLOR, RELICS } from '../game/data';
+import { RARITY, RARITY_COLOR, RELICS } from '../game/data';
 import { fmt } from '../game/format';
-import type { Face } from '../game/types';
 
 export function Bar({ value, max, color, label, h = 14 }: { value: number; max: number; color: string; label?: ReactNode; h?: number }) {
   const pct = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
@@ -15,29 +14,6 @@ export function Bar({ value, max, color, label, h = 14 }: { value: number; max: 
         {label ?? `${fmt(Math.max(0, value))}/${fmt(max)}`}
       </div>
     </div>
-  );
-}
-
-export function faceText(face: Face) {
-  const info = FACE_INFO[face.kind];
-  if (face.kind === 'xmult') return `×${1 + face.v / 100} MULTI`;
-  if (face.kind === 'skull') return `EXEK ${face.v}%`;
-  return `${info.label}${face.v > 0 ? ` ${face.v}` : ''}`;
-}
-
-/** A die face tile: sprite + value. */
-export function FaceTile({ face, size = 44 }: { face: Face; size?: number }) {
-  const info = FACE_INFO[face.kind];
-  const v = face.kind === 'xmult' ? `×${1 + face.v / 100}` : face.kind === 'skull' ? `${face.v}%` : face.v > 0 ? String(face.v) : '';
-  return (
-    <span className="relative flex items-center justify-center" style={{ width: size, height: size }}>
-      <Sprite name={info.sprite} size={size * 0.68} />
-      {v && (
-        <span className="absolute -bottom-0.5 -right-0.5 font-pixel text-white text-outline" style={{ fontSize: Math.max(7, size * 0.2) }}>
-          {v}
-        </span>
-      )}
-    </span>
   );
 }
 

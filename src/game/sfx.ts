@@ -55,7 +55,6 @@ export const sfx = {
   coin: () => [988, 1319].forEach((f, i) => blip(f, 0.07, 'square', 0.04, i * 60)),
   hurt: () => blip(110, 0.18, 'sawtooth', 0.07),
   spin: () => [0, 1, 2, 3, 4, 5].forEach((i) => blip(300 + i * 40, 0.03, 'triangle', 0.03, i * 45)),
-  roll: () => [0, 1, 2].forEach((i) => blip(200 + i * 70, 0.04, 'triangle', 0.04, i * 70)),
   tear: () => [0, 1, 2, 3, 4, 5, 6, 7].forEach((i) => blip(1200 - i * 90, 0.03, 'sawtooth', 0.03, i * 30)),
   click: () => blip(660, 0.03, 'square', 0.03),
 };

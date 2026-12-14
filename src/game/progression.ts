@@ -1,13 +1,13 @@
-import type { ArchetypeId, Face, Run } from './types';
+import type { ArchetypeId, Run, Sym } from './types';
 
 // ============================================================ Skill / Talent / Meta / Synergy data (alle Texte deutsch)
 
 export type SynergyTag = 'blade' | 'shield' | 'poison' | 'fire' | 'storm' | 'gold' | 'luck' | 'gem';
-export type TalentTag = SynergyTag | 'ring' | 'dice' | 'reel' | 'risk';
+export type TalentTag = SynergyTag | 'ring' | 'spin' | 'reel' | 'risk';
 
 export interface SkillDef {
   id: string; heroId: ArchetypeId; name: string; desc: string;
-  cd: number; goldCost?: number; hpCost?: number; target: 'none' | 'reel' | 'die';
+  cd: number; goldCost?: number; hpCost?: number; target: 'none' | 'reel';
 }
 export interface UltimateDef {
   id: string; heroId: ArchetypeId; name: string; desc: string;
@@ -27,17 +27,17 @@ export interface EvolutionDef {
 }
 
 export const ULT_MAX = 100;
-export const ULT_GAIN = { crit: 25, kill: 20, die: 10 };
+export const ULT_GAIN = { crit: 25, kill: 20, fire: 15 };
 
 export const SKILLS: Record<ArchetypeId, SkillDef> = {
-  rogue: { id: 'loadedThrow', heroId: 'rogue', name: 'Gezinkter Wurf', desc: 'Dreht 1 ungenutzten Würfel auf seine stärkste Seite.', cd: 2, target: 'die' },
+  rogue: { id: 'loadedReel', heroId: 'rogue', name: 'Gezinkte Walze', desc: 'Erzwingt auf der gewählten Walze das häufigste Symbol der Linie.', cd: 2, target: 'reel' },
   assassin: { id: 'oilBlade', heroId: 'assassin', name: 'Klinge ölen', desc: '+3 Schärfe, verdoppelt die Blutung am Gegner.', cd: 2, target: 'none' },
   highroller: { id: 'allRed', heroId: 'highroller', name: 'Alles auf Rot', desc: '+2 Nachdrehs. Fällt danach eine 3er-Kette: +20 Gold.', cd: 1, goldCost: 10, target: 'none' },
   alchemist: { id: 'distill', heroId: 'alchemist', name: 'Destillieren', desc: 'Wandelt deinen Block in 50% Gift am Gegner um.', cd: 2, target: 'none' },
   paladin: { id: 'shieldWall', heroId: 'paladin', name: 'Schildwall', desc: 'Verdoppelt Block; behält 100% Block in den nächsten Zug.', cd: 2, target: 'none' },
   pyro: { id: 'accelerant', heroId: 'pyro', name: 'Brandbeschleuniger', desc: 'Flammen und Bomben machen diesen Zug ×2 Schaden.', cd: 1, hpCost: 3, target: 'none' },
   stormcaller: { id: 'static', heroId: 'stormcaller', name: 'Statische Ladung', desc: '+2 Frost; Blitzketten treffen diesen Zug +1×.', cd: 2, target: 'none' },
-  astronomer: { id: 'constellation', heroId: 'astronomer', name: 'Konstellation', desc: 'Kopiert den Effekt des zuletzt genutzten Würfels.', cd: 3, target: 'none' },
+  astronomer: { id: 'constellation', heroId: 'astronomer', name: 'Konstellation', desc: 'Erzwingt einen Stern auf der gewählten Walze; +1 Kraft.', cd: 2, target: 'reel' },
   jeweler: { id: 'grind', heroId: 'jeweler', name: 'Schleifen', desc: 'Symbol der gewählten Walze (Linie) dauerhaft +1 Stufe.', cd: 2, goldCost: 15, target: 'reel' },
   bellringer: { id: 'discord', heroId: 'bellringer', name: 'Misstöne', desc: 'Stupst jede freie Walze zufällig ±1; +1 Nachdreh.', cd: 2, target: 'none' },
   locksmith: { id: 'lockpick', heroId: 'locksmith', name: 'Dietrich', desc: 'Setzt eine Walze auf ein wählbares Symbol ihrer Rolle.', cd: 2, target: 'reel' },
@@ -47,7 +47,7 @@ export const SKILLS: Record<ArchetypeId, SkillDef> = {
 };
 
 export const ULTS: Record<ArchetypeId, UltimateDef> = {
-  rogue: { id: 'cardSharp', heroId: 'rogue', name: 'Falschspieler-Trick', desc: 'Erzwingt auf allen Walzen das Symbol des 1. Würfels.' },
+  rogue: { id: 'cardSharp', heroId: 'rogue', name: 'Falschspieler-Trick', desc: 'Erzwingt auf allen Walzen das Symbol der 1. Walze.' },
   assassin: { id: 'thousandCuts', heroId: 'assassin', name: 'Tausend Schnitte', desc: '+5 Schärfe, dann sofortiger Dolchhagel.' },
   highroller: { id: 'breakBank', heroId: 'highroller', name: 'Hausbank sprengen', desc: 'Münzen und Tiaras auf der Linie werden Glücks-7en.' },
   alchemist: { id: 'transmute', heroId: 'alchemist', name: 'Große Transmutation', desc: 'Verdoppelt Gift und Blutung; heilt 50% der Summe.' },
@@ -104,10 +104,10 @@ export const TALENTS: Record<string, TalentDef> = Object.fromEntries([
   T('resonance', 'Resonanz', 'ring', 1, 'Zwei ×-Ringe direkt nacheinander: zusätzlich ×1.2.'),
   T('smithing', 'Schmiedekunst', 'ring', 1, 'Ringe und Ring-Packs kosten 20% weniger.'),
   T('focusSlot', 'Fokus-Slot', 'ring', 1, 'Der mittlere Ring hat keinen Malus (Pakt, Zocker, Glas).'),
-  T('extraPip', 'Zusatzpip', 'dice', 2, 'Genutzte Zahlenseiten +1 je Rang (xMULTI +5% je Rang).'),
-  T('quickRoll', 'Schnellwurf', 'dice', 2, 'Der 1. genutzte Würfel pro Zug gibt +3 Block je Rang.'),
-  T('heavyDie', 'Schwerer Würfel', 'dice', 2, 'In Walzen gesetzte Würfel: Symbol +2 Grundwert je Rang.'),
-  T('pairBonus', 'Pasch-Bonus', 'dice', 1, 'Zwei gleiche Würfelseiten zu Zugbeginn: +1 Nachdreh.'),
+  T('polish', 'Politur', 'spin', 2, 'Alle Symbole auf der Linie +1 Grundwert je Rang.'),
+  T('spinGuard', 'Drehschild', 'spin', 2, 'Jeder Nachdreh gibt +2 Block je Rang.'),
+  T('heavyForce', 'Schwere Hand', 'spin', 2, 'Erzwungene Walzen (Skill/Ult): Symbol +2 Grundwert je Rang.'),
+  T('luckyStart', 'Glücksstart', 'spin', 1, 'Zeigt die erste Drehung des Zugs ein Paar nebeneinander: +1 Nachdreh.'),
   T('finesse', 'Feingefühl', 'reel', 1, 'Stupser können die Walze um 1 oder 2 Felder bewegen.'),
   T('magnetism', 'Magnetismus', 'reel', 2, 'Gehaltene Walzen: Symbol +1 Grundwert je Rang.'),
   T('freeSpin', 'Freidreh', 'reel', 1, 'Der 1. Nachdreh jedes Kampfes ist gratis.'),
@@ -120,7 +120,7 @@ export const TALENTS: Record<string, TalentDef> = Object.fromEntries([
 
 export const TALENT_TAG_NAME: Record<TalentTag, string> = {
   blade: 'Klinge', shield: 'Schild', poison: 'Gift', fire: 'Feuer', storm: 'Sturm', gold: 'Gold', luck: 'Glück', gem: 'Juwel',
-  ring: 'Ringe', dice: 'Würfel', reel: 'Walzen', risk: 'Risiko',
+  ring: 'Ringe', spin: 'Drehen', reel: 'Walzen', risk: 'Risiko',
 };
 
 export function xpToNext(lv: number) {
@@ -159,7 +159,7 @@ export const TREE: TreeNodeDef[] = [
   ...branch('combat', 'K', [
     ['Wetzblick', 'Jeder Kampf beginnt mit +2 Schärfe.'],
     ['Kritschmiede', 'Auslösungen mit Kritischem Ausbruch: +15% Schaden.'],
-    ['Infusionsgriff', '1× pro Kampf: der erste in eine Walze gesetzte Würfel infundiert dauerhaft.'],
+    ['Infusionsgriff', '1× pro Kampf: der erste Stups fügt das neue Symbol dauerhaft der Walze hinzu.'],
     ['Toxikologe', '+1 Gift bzw. Blutung bei jeder Anwendung.'],
     ['Zähigkeit', '+6 max. LP; Herzen heilen +1 pro Symbol.'],
     ['Feuerweihe', 'Echter Schaden einer Auslösung +2 (vor MULTI).'],
@@ -192,7 +192,7 @@ export const TREE_BY_ID: Record<string, TreeNodeDef> = Object.fromEntries(TREE.m
 // ------------------------------------------------------------ Helden-Meisterschaft
 
 export const MASTERY_XP = [0, 0, 100, 300, 600, 1000]; // Schwelle für Stufe 1..5
-export const MASTERY_PERKS = ['', 'Grundstufe', 'Alternativer Startwürfel', 'Signatur-Startring', 'Skill −1 Abklingzeit', 'Gold-Skin, +5% Splitter'];
+export const MASTERY_PERKS = ['', 'Grundstufe', 'Alternative Startwalze', 'Signatur-Startring', 'Skill −1 Abklingzeit', 'Gold-Skin, +5% Splitter'];
 
 export function masteryLevel(xp: number) {
   let lv = 1;
@@ -200,23 +200,22 @@ export function masteryLevel(xp: number) {
   return lv;
 }
 
-const fc = (kind: Face['kind'], v = 0): Face => ({ kind, v });
-/** Alternativer zweiter Startwürfel (Meisterschaft 2). */
-export const ALT_DIE: Record<ArchetypeId, Face[]> = {
-  rogue: [fc('atk', 4), fc('atk', 5), fc('blk', 5), fc('clover'), fc('gold', 4), fc('reroll')],
-  assassin: [fc('atk', 5), fc('eye', 2), fc('bleed', 3), fc('nudge'), fc('atk', 4), fc('power', 2)],
-  highroller: [fc('seven'), fc('seven'), fc('gold', 5), fc('clover'), fc('tiara', 4), fc('atk', 4)],
-  alchemist: [fc('poison', 4), fc('vortex'), fc('heal', 4), fc('blk', 5), fc('poison', 3), fc('lock')],
-  paladin: [fc('bash'), fc('blk', 7), fc('moon', 5), fc('heal', 4), fc('blk', 5), fc('lock')],
-  pyro: [fc('bomb', 7), fc('fire', 6), fc('fire', 5), fc('blk', 5), fc('heal', 4), fc('nudge')],
-  stormcaller: [fc('bolt', 6), fc('ice', 3), fc('bolt', 5), fc('blk', 5), fc('key'), fc('nudge')],
-  astronomer: [fc('star', 20), fc('moon', 5), fc('power', 3), fc('atk', 5), fc('blk', 5), fc('lock')],
-  jeweler: [fc('gem', 6), fc('xmult', 30), fc('tiara', 6), fc('blk', 5), fc('atk', 5), fc('lock')],
-  bellringer: [fc('bell', 4), fc('bell', 3), fc('clover'), fc('blk', 5), fc('atk', 5), fc('nudge')],
-  locksmith: [fc('key'), fc('key'), fc('lock'), fc('atk', 6), fc('blk', 5), fc('clover')],
-  necro: [fc('skull', 3), fc('poison', 4), fc('bleed', 4), fc('blk', 5), fc('vortex'), fc('lock')],
-  bomber: [fc('bomb', 8), fc('bomb', 6), fc('blk', 6), fc('heal', 4), fc('fire', 5), fc('nudge')],
-  seer: [fc('eye', 3), fc('eye', 2), fc('atk', 5), fc('blk', 5), fc('nudge'), fc('reroll')],
+/** Alternative zweite Startwalze (Meisterschaft 2). */
+export const ALT_REEL: Record<ArchetypeId, Sym[]> = {
+  rogue: ['dagger', 'dagger', 'shield', 'shield', 'coin', 'clover', 'mult', 'blank'],
+  assassin: ['dagger', 'dagger', 'dagger', 'eye', 'bleed', 'bleed', 'shield', 'blank'],
+  highroller: ['seven', 'seven', 'coin', 'coin', 'tiara', 'clover', 'shield', 'blank'],
+  alchemist: ['poison', 'poison', 'vortex', 'heart', 'shield', 'shield', 'flame', 'blank'],
+  paladin: ['shield', 'shield', 'shield', 'moon', 'moon', 'heart', 'dagger', 'blank'],
+  pyro: ['flame', 'flame', 'flame', 'bomb', 'bomb', 'shield', 'heart', 'blank'],
+  stormcaller: ['bolt', 'bolt', 'bolt', 'ice', 'ice', 'key', 'shield', 'blank'],
+  astronomer: ['star', 'star', 'moon', 'moon', 'dagger', 'dagger', 'shield', 'blank'],
+  jeweler: ['gem', 'gem', 'tiara', 'tiara', 'dagger', 'dagger', 'shield', 'blank'],
+  bellringer: ['bell', 'bell', 'clover', 'shield', 'dagger', 'coin', 'moon', 'poison'],
+  locksmith: ['key', 'key', 'clover', 'dagger', 'dagger', 'shield', 'shield', 'blank'],
+  necro: ['skull', 'skull', 'poison', 'poison', 'bleed', 'vortex', 'shield', 'blank'],
+  bomber: ['bomb', 'bomb', 'bomb', 'flame', 'shield', 'shield', 'heart', 'blank'],
+  seer: ['eye', 'eye', 'eye', 'dagger', 'dagger', 'shield', 'mult', 'blank'],
 };
 
 /** Signatur-Startring (Meisterschaft 3). */
@@ -238,7 +237,7 @@ export const RELIC_TAGS: Record<string, SynergyTag[]> = {
   luckyCoin: ['gold', 'luck'], piggyBank: ['gold'], goldenGun: ['gold'], crownVault: ['gold'], jackpot: ['luck', 'gold'],
   gear: ['luck'], clamp: ['luck'], secondWind: ['luck'], cloverEngine: ['luck'], bell: ['luck'], echo: ['luck'], chronos: ['luck'], keyring: ['luck'],
   wildHeart: ['gem'], infuser: ['gem'], crown: ['gem'], ascendant: ['gem'], blackHole: ['gem'], starChart: ['gem'], bellRope: ['gem'],
-  leech: ['shield'], nightcap: ['shield'], eclipse: ['shield'], loaded: ['blade'],
+  leech: ['shield'], nightcap: ['shield'], eclipse: ['shield'], loaded: ['luck'],
 };
 export const RING_TAGS: Record<string, SynergyTag[]> = {
   copperBand: ['blade'], twinFang: ['blade'], spiked: ['blade', 'poison'], starBand: ['blade'],

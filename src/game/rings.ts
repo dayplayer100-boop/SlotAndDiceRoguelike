@@ -30,7 +30,7 @@ export const RINGS: Record<string, RingDef> = {
   lastStand: { name: 'Siegel des letzten Gefechts', rarity: 1, gem: 'R', short: '×5 WENIG LP', desc: '×5 Schaden unter 25% LP; sonst ×2 beim letzten Dreh (keine Nachdrehs mehr).' },
   twinFang: { name: 'Zwillingszahn-Ring', rarity: 1, gem: 'W', short: '×2/PAAR', desc: '×2 Schaden für jedes benachbarte Dolchpaar auf der Gewinnlinie (stapelt multiplikativ).' },
   minimalist: { name: 'Minimalistenreif', rarity: 1, gem: 'w', short: '×3 ≤3 SYM', desc: '×3 Schaden, wenn deine Walzen höchstens 3 verschiedene Symbole enthalten (Nieten zählen nicht).' },
-  luckySeven: { name: 'Glückssieben-Reif', rarity: 1, gem: 'P', short: '×7 SUMME 7', desc: '×7 Schaden, wenn die Augen deiner Würfel genau 7 oder 21 ergeben.' },
+  luckySeven: { name: 'Glückssieben-Reif', rarity: 1, gem: 'P', short: '×7 BEI 2×7', desc: '×7 Schaden, wenn mindestens 2 Glücks-7 auf der Gewinnlinie liegen.' },
   midasRing: { name: 'Midasring', rarity: 1, gem: 'Y', short: '+×.25/25G', desc: '+×0.25 Multiplikator je 25 ungenutztes Gold.' },
   glass: { name: 'Glaskanonen-Reif', rarity: 1, gem: 'B', short: '×3 FRAGIL', desc: '×3 Schaden. 15% Chance, nach jedem gewonnenen Kampf zu zerbrechen.' },
   // ---------------- Epic
@@ -55,7 +55,7 @@ export const RINGS: Record<string, RingDef> = {
   fuseRing: { name: 'Zünderring', rarity: 1, gem: 'O', short: '×1.5/BOMBE', desc: '×1.5 Schaden pro Bombe auf der Gewinnlinie (stapelt).' },
   mirrorRing: { name: 'Spiegelring', rarity: 1, gem: 'W', short: 'SPIEGEL ▶', desc: 'Löst den Ring direkt RECHTS davon schon vorher einmal aus.' },
   gamblerRing: { name: 'Zockerring', rarity: 1, gem: 'P', short: '×3 / ×0.75', desc: '50%: ×3 Schaden, sonst ×0.75.' },
-  oddRing: { name: 'Ungerader Reif', rarity: 1, gem: 'b', short: '×2.5 UNGERADE', desc: '×2.5 Schaden, wenn die Würfelsumme ungerade ist.' },
+  oddRing: { name: 'Ungerader Reif', rarity: 1, gem: 'b', short: '×2.5 UNGERADE', desc: '×2.5 Schaden in ungeraden Zügen.' },
   hourglass: { name: 'Sanduhrring', rarity: 2, gem: 'Y', short: '×+.25/ZUG', desc: '×(1 + 0.25 pro Zug in diesem Kampf). Lange Kämpfe lohnen sich.' },
   vampRing: { name: 'Vampirring', rarity: 2, gem: 'r', short: '×1.5 +1LP', desc: '×1.5 Schaden und heilt 1 LP pro Auslösung.' },
   prismRing: { name: 'Prismenring', rarity: 2, gem: 'B', short: '×1.2/SYM', desc: '×1.2 pro verschiedenem Symbol auf der Gewinnlinie.' },
@@ -76,7 +76,6 @@ export interface RingCtx {
   gold: number;
   uniqueSyms: number;
   payline: Sym[];
-  diceSum: number;
   chains: number[]; // chain lengths
   block: number;
   enemyPoison: number;
@@ -137,7 +136,7 @@ function ringOp(r: RingInst, i: number, rings: RingInst[], ctx: RingCtx, hits: n
     case 'minimalist':
       return ctx.uniqueSyms <= 3 ? { mul: 3 } : null;
     case 'luckySeven':
-      return ctx.diceSum === 7 || ctx.diceSum === 21 ? { mul: 7 } : null;
+      return ctx.payline.filter((y) => y === 'seven').length >= 2 ? { mul: 7 } : null;
     case 'midasRing': {
       const m = 1 + 0.25 * Math.floor(ctx.gold / 25);
       return m > 1 ? { mul: m } : null;
@@ -172,7 +171,7 @@ function ringOp(r: RingInst, i: number, rings: RingInst[], ctx: RingCtx, hits: n
     case 'gamblerRing':
       return ctx.rand < 0.5 ? { mul: 3 } : ctx.focus === i ? null : { mul: 0.75 };
     case 'oddRing':
-      return ctx.diceSum % 2 === 1 ? { mul: 2.5 } : null;
+      return ctx.turn % 2 === 1 ? { mul: 2.5 } : null;
     case 'hourglass':
       return ctx.turn > 0 ? { mul: 1 + 0.25 * ctx.turn } : null;
     case 'vampRing':

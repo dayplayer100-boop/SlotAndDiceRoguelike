@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_INFO, RELICS, SYMBOLS } from '../src/game/data';
+import { RELICS, SYMBOLS } from '../src/game/data';
 import {
-  applyHit, comboMult, deserialize, endlessScaling, findChains, fuseDiceFaces, initialState, reduce, resolvePayline,
+  applyHit, comboMult, deserialize, endlessScaling, findChains, initialState, reduce, resolvePayline,
   serialize, shardsFor, type Action, type PaylineCtx,
 } from '../src/game/engine';
 import { fmt, fmtMult, safe } from '../src/game/format';
@@ -10,10 +10,9 @@ import type { GameState } from '../src/game/types';
 const ctx: PaylineCtx = { relics: [], edge: 0, power: 0, symLevels: {}, enemyMaxHp: 100, pmult: 1 };
 
 describe('content size', () => {
-  it('has 25+ relics in 4 rarities, 15+ faces, 12+ symbols', () => {
+  it('has 25+ relics in 4 rarities, 12+ symbols', () => {
     expect(Object.keys(RELICS).length).toBeGreaterThanOrEqual(25);
     expect(new Set(Object.values(RELICS).map((r) => r.rarity))).toEqual(new Set([0, 1, 2, 3]));
-    expect(Object.keys(FACE_INFO).length).toBeGreaterThanOrEqual(15);
     expect(Object.keys(SYMBOLS).length).toBeGreaterThanOrEqual(12);
   });
 });
@@ -123,20 +122,18 @@ function play(s: GameState, ...as: Action[]) {
   return as.reduce(reduce, s);
 }
 
-/** Simple bot: fires, uses dice, picks first options, enters endless. */
+/** Simple bot: fires, ends turns, picks first options, enters endless. */
 function autoPlay(s: GameState, steps: number) {
   for (let i = 0; i < steps && s.run && !['gameover', 'victory'].includes(s.run.screen); i++) {
     const r = s.run;
     if (r.screen === 'combat') {
       const c = r.combat!;
-      const idx = c.dice.findIndex((d) => !d.used);
-      s = !c.fired ? reduce(s, { type: 'fire' }) : idx >= 0 ? reduce(s, { type: 'useDie', index: idx }) : reduce(s, { type: 'endTurn' });
+      s = !c.fired ? reduce(s, { type: 'fire' }) : reduce(s, { type: 'endTurn' });
     } else if (r.screen === 'reward') s = r.levelUp ? reduce(s, { type: 'pickTalent', index: 0 }) : reduce(s, { type: 'collectReward' });
     else if (r.screen === 'pack') {
       s = reduce(s, { type: 'pickOption', index: 0 });
       const p = s.run!.pending;
-      if (p?.kind === 'faceTarget') s = play(s, { type: 'chooseDie', dieId: s.run!.dice[0].id }, { type: 'chooseFace', faceIndex: 5 });
-      else if (p?.kind === 'symbolTarget') s = reduce(s, { type: 'chooseReel', reelId: s.run!.reels[0].id });
+      if (p?.kind === 'symbolTarget') s = reduce(s, { type: 'chooseReel', reelId: s.run!.reels[0].id });
     } else if (r.screen === 'crossroads') s = reduce(s, { type: 'visit', node: i % 2 ? 'shop' : 'forge' });
     else if (r.screen === 'shop') s = play(s, { type: 'buy', item: 'heal' }, { type: 'leaveShop' });
     else if (r.screen === 'forge') s = play(s, { type: 'forgeRest' }, { type: 'leaveForge' });
@@ -147,10 +144,10 @@ function autoPlay(s: GameState, steps: number) {
 }
 
 describe('game loop', () => {
-  it('starts a run with combat and rolls dice/reels', () => {
+  it('starts a run with combat and spins reels (no dice)', () => {
     const s = play(initialState(42), { type: 'startRun', archetype: 'rogue', ascension: 0 });
     expect(s.run?.screen).toBe('combat');
-    expect(s.run?.combat?.dice).toHaveLength(2);
+    expect('dice' in s.run!).toBe(false);
     expect(s.run?.combat?.reels).toHaveLength(3);
   });
 
@@ -160,25 +157,6 @@ describe('game loop', () => {
     const s1 = play(s0, { type: 'startRun', archetype: 'rogue', ascension: 0 });
     expect(reduce(s1, { type: 'buy', item: 'heal' })).toBe(s1);
     expect(reduce(s1, { type: 'startRun', archetype: 'rogue', ascension: 0 })).toBe(s1);
-  });
-
-  it('slotting a die forces a reel symbol; infuse makes it permanent', () => {
-    let s = play(initialState(7), { type: 'startRun', archetype: 'rogue', ascension: 0 });
-    s.run!.combat!.dice[0].face = { kind: 'atk', v: 3 };
-    s.run!.combat!.dice[1].face = { kind: 'infuse', v: 0 };
-    const len = s.run!.reels[2].strip.length;
-    s = play(s, { type: 'slotDie', index: 0, reel: 1 }, { type: 'slotDie', index: 1, reel: 2 });
-    expect(s.run!.combat!.reels[1].forced).toBe('dagger');
-    expect(s.run!.combat!.reels[2].forced).toBe('gem');
-    expect(s.run!.reels[2].strip).toHaveLength(len + 1);
-  });
-
-  it('xmult faces stack multiplicatively per turn', () => {
-    let s = play(initialState(8), { type: 'startRun', archetype: 'rogue', ascension: 0 });
-    s.run!.combat!.dice[0].face = { kind: 'xmult', v: 50 };
-    s.run!.combat!.dice[1].face = { kind: 'xmult', v: 50 };
-    s = play(s, { type: 'useDie', index: 0 }, { type: 'useDie', index: 1 });
-    expect(s.run!.combat!.turnMult).toBeCloseTo(2.25);
   });
 
   it('nudge and lock consume charges', () => {
@@ -228,24 +206,15 @@ describe('game loop', () => {
     s = reduce(s, { type: 'nextFight', elite: true });
     expect(s.run!.combat!.enemy.kind).toBe('elite');
     s.run!.combat!.enemy.hp = 1;
-    s.run!.combat!.dice[0].face = { kind: 'atk', v: 5 };
-    s = play(s, { type: 'useDie', index: 0 }, { type: 'collectReward' });
+    s.run!.combat!.reels.forEach((r) => (r.forced = 'dagger'));
+    s = play(s, { type: 'fire' }, { type: 'collectReward' });
     expect(s.run!.pack!.kind).toBe('mythic');
     const rarities = s.run!.pack!.options.map((o) => (o.kind === 'relic' ? RELICS[o.relic].rarity : -1));
     expect(rarities).toContain(3);
     expect(Math.min(...rarities)).toBeGreaterThanOrEqual(2);
   });
 
-  it('forge fuses dice and symbols', () => {
-    let s = play(initialState(11), { type: 'startRun', archetype: 'rogue', ascension: 0 });
-    s.run!.screen = 'forge';
-    s.run!.combat = null;
-    const [a, b] = s.run!.dice;
-    const fused = fuseDiceFaces(a, b);
-    s = play(s, { type: 'forgeFuseDice' }, { type: 'chooseDie', dieId: a.id }, { type: 'chooseDie', dieId: b.id });
-    expect(s.run!.dice).toHaveLength(1);
-    expect(s.run!.dice[0].faces).toEqual(fused);
-    expect(reduce(s, { type: 'forgeRest' })).toBe(s); // one action per forge
+  it('forge fuses symbols (one action per forge)', () => {
     let t = play(initialState(12), { type: 'startRun', archetype: 'rogue', ascension: 0 });
     t.run!.screen = 'forge';
     t.run!.combat = null;
@@ -253,6 +222,7 @@ describe('game loop', () => {
     t = play(t, { type: 'forgeFuseSymbol' }, { type: 'chooseSymType', sym: 'dagger' });
     expect(t.run!.symLevels.dagger).toBe(1);
     expect(t.run!.reels.reduce((n, r) => n + r.strip.length, 0)).toBe(total - 2);
+    expect(reduce(t, { type: 'forgeRest' })).toBe(t);
   });
 
   it('act 3 boss offers cash out or endless', () => {
@@ -293,7 +263,7 @@ import { applyRings, RINGS, type RingCtx } from '../src/game/rings';
 import type { RingInst } from '../src/game/types';
 
 const rctx: RingCtx = {
-  firstFire: false, hpRatio: 1, respins: 1, gold: 0, uniqueSyms: 6, payline: ['dagger', 'shield', 'coin'], diceSum: 5,
+  firstFire: false, hpRatio: 1, respins: 1, gold: 0, uniqueSyms: 6, payline: ['dagger', 'shield', 'coin'],
   chains: [1, 1, 1], block: 0, enemyPoison: 0, enemyBleed: 0, enemyChill: 0, floor: 1, turn: 1, power: 0, rand: 0.9, ringSlots: 4,
 };
 const ring = (key: string, grow = 0): RingInst => ({ uid: key, key, grow });
@@ -315,7 +285,8 @@ describe('rings', () => {
   it('conditional rings check their trigger', () => {
     expect(applyRings([ring('alpha')], rctx, 10, 1).damage).toBe(10);
     expect(applyRings([ring('alpha')], { ...rctx, firstFire: true }, 10, 1).damage).toBe(40);
-    expect(applyRings([ring('luckySeven')], { ...rctx, diceSum: 7 }, 10, 1).damage).toBe(70);
+    expect(applyRings([ring('luckySeven')], { ...rctx, payline: ['seven', 'coin', 'seven'] }, 10, 1).damage).toBe(70);
+    expect(applyRings([ring('luckySeven')], { ...rctx, payline: ['seven', 'coin', 'coin'] }, 10, 1).damage).toBe(10);
     expect(applyRings([ring('lastStand')], { ...rctx, hpRatio: 0.2 }, 10, 1).damage).toBe(50);
     expect(applyRings([ring('twinFang')], { ...rctx, payline: ['dagger', 'dagger', 'dagger'] }, 10, 1).damage).toBe(40);
     expect(applyRings([ring('minimalist')], { ...rctx, uniqueSyms: 3 }, 10, 1).damage).toBe(30);
@@ -378,14 +349,13 @@ describe('rings', () => {
   });
 });
 
-import { ARCHETYPES as AR, BLIGHTS as BL, ENEMIES as EN, FACE_INFO as FI, RELICS as RE, SYMBOLS as SY } from '../src/game/data';
+import { ARCHETYPES as AR, BLIGHTS as BL, ENEMIES as EN, RELICS as RE, SYMBOLS as SY } from '../src/game/data';
 import { SPRITES } from '../src/art/sprites';
 import { resolvePayline as rp } from '../src/game/engine';
 
 describe('content expansion', () => {
   it('has the expanded content counts', () => {
     expect(Object.keys(SY).length).toBeGreaterThanOrEqual(23);
-    expect(Object.keys(FI).length).toBeGreaterThanOrEqual(30);
     expect(Object.keys(RE).length).toBeGreaterThanOrEqual(52);
     expect(Object.keys(RINGS).length).toBeGreaterThanOrEqual(41);
     expect(Object.keys(AR).length).toBe(14);
@@ -395,7 +365,7 @@ describe('content expansion', () => {
   it('every referenced sprite exists', () => {
     const base = (n: string) => n.split('@')[0];
     const names = [
-      ...Object.keys(SY), ...Object.values(FI).map((f) => f.sprite), ...Object.values(RE).map((r) => r.sprite),
+      ...Object.keys(SY), ...Object.values(RE).map((r) => r.sprite),
       ...Object.values(AR).map((a) => a.sprite), ...EN.flatMap((a) => [...a.normal, ...a.elite, ...a.boss]).map((e) => e.sprite),
     ];
     for (const n of names) expect(SPRITES[base(n)], n).toBeDefined();

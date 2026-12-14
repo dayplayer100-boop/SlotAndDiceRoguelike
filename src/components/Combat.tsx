@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sprite } from '../art/Sprite';
-import { ARCHETYPES, FACE_INFO, SYMBOLS } from '../game/data';
+import { ARCHETYPES } from '../game/data';
 import { ascensionMods, canNudge2, hasNode, intentDamage, playerMult, symAt, visibleSym, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
 import type { Combat as CombatT, Enemy, Intent, Meta, Run, Sym } from '../game/types';
 import { SkillHud, TargetPicker } from './Progression';
-import { Bar, FaceTile, faceText, useAnimating } from './common';
+import { Bar, useAnimating } from './common';
 import { RingRail } from './Rings';
 import { sfx } from '../game/sfx';
 import type { FxEvent } from '../game/types';
@@ -93,44 +93,6 @@ function ReelView({ c, i, selected, slotTarget, onTap, h }: { c: CombatT; i: num
   );
 }
 
-function DieView({ face, rollKey, used, selected, onTap, idx }: {
-  face: CombatT['dice'][number]['face']; rollKey: number; used: boolean; selected: boolean; onTap: () => void; idx: number;
-}) {
-  const rolling = useAnimating(rollKey, 420 + idx * 110);
-  const [fake, setFake] = useState(0);
-  const [landKey, setLandKey] = useState(0);
-  useEffect(() => {
-    if (!rolling) {
-      setLandKey((k) => k + 1);
-      return;
-    }
-    const t = setInterval(() => setFake((n) => n + 1), 60);
-    return () => clearInterval(t);
-  }, [rolling]);
-  const fakes = ['dagger', 'shield', 'coin', 'poison', 'mult', 'gem', 'seven', 'heart'];
-  return (
-    <button
-      onClick={onTap}
-      disabled={used || rolling}
-      className={`flex h-14 w-14 items-center justify-center transition-transform ${selected ? '-translate-y-1.5' : ''} ${used ? 'opacity-25 grayscale' : ''}`}
-      style={{
-        background: 'linear-gradient(#ffffff, #d8d2e4)',
-        boxShadow: `0 0 0 3px #140c1c, inset 0 -4px 0 0 #a79cbc, 0 5px 0 0 rgba(0,0,0,.45)${selected ? ', 0 0 0 6px #fee761' : ''}`,
-      }}
-    >
-      {rolling ? (
-        <span className="tumble">
-          <Sprite name={fakes[fake % fakes.length]} size={30} />
-        </span>
-      ) : (
-        <span key={landKey} className="land">
-          <FaceTile face={face} size={46} />
-        </span>
-      )}
-    </button>
-  );
-}
-
 function Chip({ sprite, text, color }: { sprite: string; text: string; color: string }) {
   return (
     <span className="flex items-center gap-1 bg-ink px-1.5 py-0.5 font-pixel text-[8px]" style={{ color }}>
@@ -143,12 +105,9 @@ function Chip({ sprite, text, color }: { sprite: string; text: string; color: st
 export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; meta: Meta; dispatch: (a: Action) => void; hitKey: number; ringFx: FxEvent[] }) {
   const c = run.combat!;
   const e = c.enemy;
-  const [selDie, setSelDie] = useState<number | null>(null);
   const [selReel, setSelReel] = useState<number | null>(null);
   const [reelH, setReelH] = useState(150);
   const intent = intentView(e.intents[e.intentIdx], e, run.ascension);
-  const die = selDie !== null ? c.dice[selDie] : null;
-  const slotSym = die && !die.used ? FACE_INFO[die.face.kind].slot : null;
   const enemyHit = useAnimating(hitKey, 300);
   const pm = playerMult(run, c);
 
@@ -160,27 +119,17 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
   }, []);
 
   useEffect(() => {
-    setSelDie(null);
     setSelReel(null);
-  }, [c.rollKey, c.spinKey]);
+  }, [c.spinKey]);
   useEffect(() => {
     if (c.spinKey > 0) sfx.spin();
   }, [c.spinKey]);
-  useEffect(() => {
-    if (c.rollKey > 0) sfx.roll();
-  }, [c.rollKey]);
 
   const tapReel = (i: number) => {
     if (c.pendingTarget === 'reel') {
       dispatch({ type: 'targetSkill', index: i });
       return;
     }
-    if (selDie !== null && slotSym && !c.fired) {
-      dispatch({ type: 'slotDie', index: selDie, reel: i });
-      setSelDie(null);
-      return;
-    }
-    setSelDie(null);
     setSelReel(selReel === i ? null : i);
   };
   const reel = selReel !== null ? c.reels[selReel] : null;
@@ -191,7 +140,7 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
 
   return (
     <div className="grid h-full grid-cols-[minmax(170px,1fr)_minmax(280px,1.7fr)_minmax(170px,1fr)] gap-4 px-4 pb-3 pt-2">
-      {/* ---------------- LEFT: player & dice tray */}
+      {/* ---------------- LEFT: player, skills, log */}
       <section className="px-panel flex min-h-0 flex-col gap-2 p-2.5">
         <div className="flex items-center gap-2">
           <Sprite name={ARCHETYPES[run.archetype].sprite} tint={(meta.heroMastery[run.archetype]?.lv ?? 1) >= 5 ? 'gold' : null} size={44} />
@@ -210,32 +159,19 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
           <span className="bg-ink px-1 py-1 text-center text-[#f77622]" title="Kraft: fester Schaden pro Dolchtreffer">KRAFT {c.power}</span>
           <span className="bg-ink px-1 py-1 text-center text-violet" title="Schadensmultiplikator diesen Zug">{fmtMult(pm)}</span>
         </div>
-        <div className="grid grid-cols-2 place-items-center gap-3 py-1">
-          {c.dice.map((d, i) => (
-            <DieView key={i} idx={i} face={d.face} rollKey={c.rollKey} used={d.used} selected={selDie === i}
-              onTap={() => {
-                if (c.pendingTarget === 'die') return dispatch({ type: 'targetSkill', index: i });
-                setSelReel(null);
-                setSelDie(selDie === i ? null : i);
-              }} />
+        <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden text-[9px] leading-tight">
+          {c.log.slice(0, 4).map((l, k) => (
+            <span key={k} className={k === 0 ? 'text-white/80' : 'text-white/35'}>{l}</span>
           ))}
         </div>
-        <div className="mt-auto min-h-[40px] text-[10px] leading-tight text-white/80">
-          {c.pendingTarget === 'die' || c.pendingTarget === 'reel' ? (
+        <div className="min-h-[40px] text-[10px] leading-tight text-white/80">
+          {c.pendingTarget === 'reel' ? (
             <div className="flex flex-col gap-1.5">
-              <span className="blink font-pixel text-[7px] text-cyan">ZIEL: {c.pendingTarget === 'die' ? 'WÜRFEL' : 'WALZE'} ANTIPPEN</span>
+              <span className="blink font-pixel text-[7px] text-cyan">ZIEL: WALZE ANTIPPEN</span>
               <button className="px-btn btn-dark" onClick={() => dispatch({ type: 'targetSkill', index: -1 })}>ABBRECHEN</button>
             </div>
-          ) : die && !die.used ? (
-            <div className="flex flex-col gap-1.5">
-              <span>{FACE_INFO[die.face.kind].desc}</span>
-              <button className="px-btn" onClick={() => { dispatch({ type: 'useDie', index: selDie! }); setSelDie(null); }}>
-                NUTZE {faceText(die.face)}
-              </button>
-              {slotSym && !c.fired && <span className="blink font-pixel text-[7px] text-violet">ODER WALZE ANTIPPEN → ERZWINGE {SYMBOLS[slotSym].name.toUpperCase()}</span>}
-            </div>
           ) : (
-            <span className="text-white/45">Würfel antippen: nutzen oder in eine Walze setzen.</span>
+            <span className="text-white/45">Walzen halten, stupsen, nachdrehen – dann LOS!</span>
           )}
         </div>
       </section>
@@ -254,7 +190,7 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
           </div>
           <div className="flex gap-2.5 bg-ink p-2">
             {c.reels.map((_, i) => (
-              <ReelView key={i} c={c} i={i} h={reelH} selected={selReel === i} slotTarget={!!slotSym && !c.fired} onTap={() => tapReel(i)} />
+              <ReelView key={i} c={c} i={i} h={reelH} selected={selReel === i} slotTarget={c.pendingTarget === 'reel'} onTap={() => tapReel(i)} />
             ))}
           </div>
           {c.foresight && c.foresight.length > 0 && (
@@ -285,7 +221,7 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
             </>
           ) : (
             <span className="w-full text-center text-[10px] text-white/45">
-              {c.fired ? 'Restwürfel nutzen, dann ZUG ENDE.' : 'Walze antippen: stupsen / halten.'}
+              {c.fired ? 'Skill/Ult nutzen oder ZUG ENDE.' : 'Walze antippen: stupsen / halten.'}
             </span>
           )}
         </div>

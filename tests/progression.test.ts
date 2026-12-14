@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ARCHETYPE_ORDER, RELICS } from '../src/game/data';
 import {
-  deserialize, initialState, reduce, resolvePayline, serialize, setTier, skillUsable, ultUsable, type Action, type PaylineCtx,
+  deserialize, initialState, reduce, resolvePayline, serialize, setTier, skillUsable, ultUsable, visibleSym, type Action, type PaylineCtx,
 } from '../src/game/engine';
 import {
-  ALT_DIE, EVOLUTIONS, masteryLevel, SIGNATURE_RING, SKILLS, TALENTS, TREE, ULTS, xpToNext,
+  ALT_REEL, EVOLUTIONS, masteryLevel, SIGNATURE_RING, SKILLS, TALENTS, TREE, ULTS, xpToNext,
 } from '../src/game/progression';
 import { applyRings, RINGS } from '../src/game/rings';
 import type { ArchetypeId, GameState } from '../src/game/types';
@@ -35,7 +35,7 @@ describe('spec data', () => {
     expect(EVOLUTIONS).toHaveLength(12);
     for (const ev of EVOLUTIONS) expect(ev.resultType === 'ring' ? RINGS[ev.resultId] : RELICS[ev.resultId]).toBeDefined();
     for (const id of ALL) {
-      expect(ALT_DIE[id]).toHaveLength(6);
+      expect(ALT_REEL[id]).toHaveLength(8);
       expect(RINGS[SIGNATURE_RING[id]]).toBeDefined();
     }
   });
@@ -68,14 +68,18 @@ describe('skills & ults', () => {
     expect(reduce(s, { type: 'useSkill' })).toBe(s); // auf Abklingzeit → ungültig
   });
 
-  it('rogue skill targets a die and sets it to its best face', () => {
-    let s = play(start('rogue'), { type: 'useSkill' });
-    expect(s.run!.combat!.pendingTarget).toBe('die');
+  it('rogue skill forces the most common line symbol onto the chosen reel', () => {
+    let s = start('rogue');
+    const c0 = s.run!.combat!;
+    c0.reels[1].forced = 'coin';
+    c0.reels[2].forced = 'coin';
+    s = play(s, { type: 'useSkill' });
+    expect(s.run!.combat!.pendingTarget).toBe('reel');
     s = reduce(s, { type: 'targetSkill', index: 0 });
     const c = s.run!.combat!;
     expect(c.pendingTarget).toBeUndefined();
     expect(c.skillCd).toBeGreaterThan(0);
-    expect(['atk', 'wild', 'gold', 'blk', 'poison', 'lock', 'nudge']).toContain(c.dice[0].face.kind);
+    expect(c.reels[0].forced).toBe('coin');
   });
 
   it('locksmith picks a reel, then a symbol of its strip', () => {
@@ -88,10 +92,12 @@ describe('skills & ults', () => {
     expect(s.run!.combat!.skillCd).toBe(2);
   });
 
-  it('dice charge the ult (+10), ult needs 100 and works once per turn', () => {
+  it('firing charges the ult (+15), ult needs 100 and works once per turn', () => {
     let s = start('paladin');
-    s = reduce(s, { type: 'useDie', index: 0 });
-    expect(s.run!.combat!.ultCharge).toBe(10);
+    s.run!.combat!.enemy.hp = s.run!.combat!.enemy.maxHp = 10_000;
+    (['shield', 'coin', 'heart'] as const).forEach((y, i) => (s.run!.combat!.reels[i].forced = y));
+    s = reduce(s, { type: 'fire' });
+    expect(s.run!.combat!.ultCharge).toBe(15);
     s.run!.combat!.ultCharge = 100;
     s.run!.combat!.playerBlock = 10;
     const hp = s.run!.combat!.enemy.hp;
@@ -118,7 +124,6 @@ describe('skills & ults', () => {
       const c = s.run!.combat!;
       c.playerBlock = 5;
       c.enemy.poison = 5;
-      c.lastDie = { kind: 'atk', v: 3 };
       if (skillUsable(s.run!)) {
         s = reduce(s, { type: 'useSkill' });
         if (s.run!.combat?.pendingTarget) s = reduce(s, { type: 'targetSkill', index: 0 });
@@ -137,8 +142,8 @@ describe('xp, level-up & talents', () => {
     let s = start('rogue');
     s.run!.xp = 40;
     s.run!.combat!.enemy.hp = 1;
-    s = reduce(s, { type: 'useDie', index: 0 });
-    if (s.run!.screen !== 'reward') s = reduce(s, { type: 'fire' });
+    s.run!.combat!.reels.forEach((r) => (r.forced = 'dagger'));
+    s = reduce(s, { type: 'fire' });
     expect(s.run!.screen).toBe('reward');
     expect(s.run!.lv).toBe(2);
     const lu = s.run!.levelUp!;
@@ -200,7 +205,7 @@ describe('casino-lizenz & mastery', () => {
     expect(s.meta.heroMastery.rogue.xp).toBe(s.run!.summary!.masteryXp);
     const m = start('rogue', 5, { heroMastery: { rogue: { xp: 300, lv: 3, loadout: 1 } } });
     expect(m.run!.rings.map((r) => r.key)).toContain(SIGNATURE_RING.rogue);
-    expect(m.run!.dice[1].faces).toEqual(ALT_DIE.rogue);
+    expect(m.run!.reels[1].strip).toEqual(ALT_REEL.rogue);
   });
 });
 
@@ -215,8 +220,8 @@ describe('synergies & evolutions', () => {
     const s = start('rogue');
     s.run!.relics = ['gear', 'clamp', 'secondWind'];
     s.run!.combat!.enemy.hp = 1;
-    let n = reduce(s, { type: 'useDie', index: 0 });
-    if (n.run!.screen !== 'reward') n = reduce(n, { type: 'fire' });
+    s.run!.combat!.reels.forEach((r) => (r.forced = 'dagger'));
+    const n = reduce(s, { type: 'fire' });
     expect(n.run!.relics).toEqual(['perpetuum']);
     expect(n.run!.evolutions).toContain('evPerpetuum');
   });
@@ -224,7 +229,7 @@ describe('synergies & evolutions', () => {
   it('Endlos-Spiegel triggers both neighbours twice without loops', () => {
     const ring = (key: string) => ({ uid: key, key, grow: 0 });
     const ctx = {
-      firstFire: false, hpRatio: 0.5, respins: 1, gold: 0, uniqueSyms: 5, payline: [], diceSum: 0, chains: [], block: 0, enemyPoison: 0,
+      firstFire: false, hpRatio: 0.5, respins: 1, gold: 0, uniqueSyms: 5, payline: [], chains: [], block: 0, enemyPoison: 0,
       enemyBleed: 0, enemyChill: 0, floor: 1, turn: 1, power: 0, rand: 0.9, ringSlots: 6,
     };
     const r = applyRings([ring('coil'), ring('endlessMirror'), ring('coil')], ctx, 100, 1);
@@ -235,23 +240,30 @@ describe('synergies & evolutions', () => {
 });
 
 describe('save migration', () => {
-  it('v3 saves keep the run and get progression defaults', () => {
+  it('dice-era saves (v3/v4) keep meta progression but drop the old run', () => {
     const s = start('rogue');
-    const old = JSON.parse(serialize(s));
-    old.version = 3;
-    for (const k of ['lv', 'xp', 'xpToNext', 'talents', 'evolutions', 'flags', 'counters', 'levelUp', 'ultBank']) delete old.run[k];
-    for (const k of ['skillCd', 'ultCharge', 'ultUsedThisTurn', 'tb', 'cb']) delete old.run.combat[k];
-    delete old.meta.unlockedNodes;
-    delete old.meta.heroMastery;
-    const d = deserialize(JSON.stringify(old))!;
-    expect(d.run!.lv).toBe(1);
-    expect(d.run!.combat!.tb).toEqual({});
-    expect(d.meta.unlockedNodes).toEqual([]);
-    expect(reduce(d, { type: 'fire' }).run!.combat!.fired || reduce(d, { type: 'fire' }).run!.screen).toBeTruthy();
+    for (const v of [3, 4]) {
+      const old = JSON.parse(serialize(s));
+      old.version = v;
+      old.run.dice = [{ id: 'd1', faces: [], level: 0 }];
+      old.meta.shards = 42;
+      delete old.meta.unlockedNodes;
+      const d = deserialize(JSON.stringify(old))!;
+      expect(d.run).toBeNull();
+      expect(d.meta.shards).toBe(42);
+      expect(d.meta.unlockedNodes).toEqual([]);
+    }
+    expect(deserialize(serialize(s))!.run!.screen).toBe('combat');
   });
 });
 
 // ------------------------------------------------------------ Bot-Simulation (Balance-Rauchtest)
+
+/** Spieler-Heuristik: ohne Paar auf der Linie lohnt ein Nachdreh. */
+function hasPair(c: NonNullable<GameState['run']>['combat'] & object) {
+  const v = c.reels.map((_, i) => visibleSym(c, i));
+  return v.some((y, i) => i > 0 && y !== 'blank' && (y === v[i - 1] || y === 'mult' || v[i - 1] === 'mult'));
+}
 
 function bot(s: GameState, steps: number) {
   for (let i = 0; i < steps && s.run && !s.run.summary; i++) {
@@ -266,17 +278,14 @@ function bot(s: GameState, steps: number) {
       }
       else if (ultUsable(r)) s = reduce(s, { type: 'useUlt' });
       else if (skillUsable(r)) s = reduce(s, { type: 'useSkill' });
+      else if (!c.fired && c.respins > 0 && !hasPair(c)) s = reduce(s, { type: 'respin' });
       else if (!c.fired) s = reduce(s, { type: 'fire' });
-      else {
-        const idx = c.dice.findIndex((d) => !d.used);
-        s = idx >= 0 ? reduce(s, { type: 'useDie', index: idx }) : reduce(s, { type: 'endTurn' });
-      }
+      else s = reduce(s, { type: 'endTurn' });
     } else if (r.screen === 'reward') s = reduce(s, { type: 'collectReward' });
     else if (r.screen === 'pack') {
       s = reduce(s, { type: 'pickOption', index: 0 });
       const p = s.run!.pending;
-      if (p?.kind === 'faceTarget') s = play(s, { type: 'chooseDie', dieId: s.run!.dice[0].id }, { type: 'chooseFace', faceIndex: 5 });
-      else if (p?.kind === 'symbolTarget') s = reduce(s, { type: 'chooseReel', reelId: s.run!.reels[0].id });
+      if (p?.kind === 'symbolTarget') s = reduce(s, { type: 'chooseReel', reelId: s.run!.reels[0].id });
       else if (p?.kind === 'ringReplace') s = reduce(s, { type: 'chooseRingReplace', index: 0 });
       if (s.run!.screen === 'pack' && s === before) s = reduce(s, { type: 'skipPack' });
     } else if (r.screen === 'crossroads') s = reduce(s, { type: 'visit', node: i % 2 ? 'shop' : 'forge' });

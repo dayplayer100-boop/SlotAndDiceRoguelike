@@ -1,19 +1,19 @@
 import {
-  ARCHETYPES, BLIGHTS, ENEMIES, FACE_INFO, FACE_POOL, FLOORS_PER_ACT, META_UPGRADES, PACK_TIERS, RELICS,
+  ARCHETYPES, BLIGHTS, ENEMIES, FLOORS_PER_ACT, META_UPGRADES, PACK_TIERS, RELICS,
   STORY_FLOORS, SYMBOL_BASE, SYMBOL_POOL, SYMBOLS,
 } from './data';
 import { fmt, fmtMult, safe } from './format';
 import { applyRings, MAX_RING_SLOTS, RING_PRICE, RINGS, ringSellValue } from './rings';
 import {
-  ALT_DIE, effectiveRelics, EVOLUTIONS, masteryLevel, RELIC_TAGS, RING_TAGS, SET_STEPS, SETS, SIGNATURE_RING, SKILLS, TALENTS, TREE_BY_ID,
+  ALT_REEL, effectiveRelics, EVOLUTIONS, masteryLevel, RELIC_TAGS, RING_TAGS, SET_STEPS, SETS, SIGNATURE_RING, SKILLS, TALENTS, TREE_BY_ID,
   ULT_GAIN, ULT_MAX, xpForKill, xpToNext, type SetId, type TalentTag,
 } from './progression';
 import type {
-  ArchetypeId, Combat, Die, Enemy, Face, FxEvent, GameState, Intent, Meta, PackKind, PackOption, ReelState, RingInst, Run,
+  ArchetypeId, Combat, Enemy, FxEvent, GameState, Intent, Meta, PackKind, PackOption, ReelState, RingInst, Run,
   RunSummary, ShopItem, Sym,
 } from './types';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 // ================================================================ formulas
 
@@ -489,14 +489,6 @@ export function canNudge2(meta: Meta, run: Run) {
   return (run.talents?.finesse ?? 0) > 0 || hasNode(meta, 'M3');
 }
 
-export function faceScore(fc: Face): number {
-  const w: Partial<Record<Face['kind'], number>> = {
-    xmult: 10, skull: 8, infuse: 7, wild: 6, power: 5, clover: 5, seven: 5, gem: 5, reroll: 4, nudge: 3, lock: 3, blank: -5,
-    bell: 6, eye: 5, vortex: 6, key: 4, bash: 5, bolt: 2, bomb: 1, ice: 3, star: 4,
-  };
-  return (w[fc.kind] ?? 0) + (fc.kind === 'xmult' ? fc.v / 10 : fc.v);
-}
-
 // ================================================================ state
 
 export function defaultMeta(): Meta {
@@ -513,8 +505,6 @@ export function initialState(seed = Date.now()): GameState {
 export type Action =
   | { type: 'startRun'; archetype: ArchetypeId; ascension: number }
   | { type: 'abandonRun' }
-  | { type: 'useDie'; index: number }
-  | { type: 'slotDie'; index: number; reel: number }
   | { type: 'nudge'; reel: number; dir: 1 | -1 | 2 | -2 }
   | { type: 'toggleLock'; reel: number }
   | { type: 'respin' }
@@ -527,15 +517,12 @@ export type Action =
   | { type: 'buy'; item: ShopItem['id'] }
   | { type: 'pickOption'; index: number }
   | { type: 'skipPack' }
-  | { type: 'chooseDie'; dieId: string }
-  | { type: 'chooseFace'; faceIndex: number }
   | { type: 'chooseReel'; reelId: string }
   | { type: 'chooseSymbol'; index: number }
   | { type: 'chooseSymType'; sym: Sym }
   | { type: 'cancelPending' }
   | { type: 'leaveShop' }
   | { type: 'forgeRest' }
-  | { type: 'forgeFuseDice' }
   | { type: 'forgeFuseSymbol' }
   | { type: 'leaveForge' }
   | { type: 'prestige' }
@@ -674,10 +661,6 @@ function handle(x: Ctx, a: Action) {
       if (p.fromPack) finishPack(x);
       return;
     }
-    case 'useDie':
-      return useDie(x, a.index);
-    case 'slotDie':
-      return slotDie(x, a.index, a.reel);
     case 'nudge': {
       const c = combat(x);
       const r = c.reels[a.reel];
@@ -687,6 +670,16 @@ function handle(x: Ctx, a: Action) {
       r.pos = (((r.pos + a.dir) % len) + len) % len;
       c.nudges--;
       c.nudgesUsed++;
+      const k3 = x.node('K3') && !c.cb.k3;
+      const inf = x.has('infuser') && !c.tb.infused;
+      const ns = c.strips[a.reel][r.pos];
+      if ((k3 || inf) && ns !== 'blank') {
+        if (k3) c.cb.k3 = 1;
+        else c.tb.infused = 1;
+        run.reels[a.reel].strip.push(ns);
+        c.strips[a.reel].push(ns);
+        x.emit({ kind: 'popup', text: `INFUNDIERT! +${SYMBOLS[ns].name.toUpperCase()}`, tone: 'mult', target: 'center' });
+      }
       if (x.tal('whetMaster')) c.edge += x.tal('whetMaster');
       growRings(x, 'tinkerer', 0.1);
       return;
@@ -717,6 +710,7 @@ function handle(x: Ctx, a: Action) {
         run.hp -= 3;
         x.emit({ kind: 'popup', text: '-3 LP BLUTZOLL', tone: 'hurt', target: 'player' });
       } else invalid();
+      if (x.tal('spinGuard')) c.playerBlock += 2 * x.tal('spinGuard');
       spinReels(x, c, false);
       return;
     }
@@ -807,10 +801,6 @@ function handle(x: Ctx, a: Action) {
       run.pack = null;
       run.pending = null;
       return goTo(x, run.packReturn);
-    case 'chooseDie':
-      return chooseDie(x, a.dieId);
-    case 'chooseFace':
-      return chooseFace(x, a.faceIndex);
     case 'chooseReel':
       return chooseReel(x, a.reelId);
     case 'chooseSymbol':
@@ -838,10 +828,6 @@ function handle(x: Ctx, a: Action) {
       if (run.screen !== 'forge' || run.forgeUsed) invalid();
       heal(x, Math.ceil(run.maxHp * 0.35 * (x.node('M6') ? 1.6 : 1)));
       run.forgeUsed = true;
-      return;
-    case 'forgeFuseDice':
-      if (run.screen !== 'forge' || run.forgeUsed || run.dice.length < 2) invalid();
-      run.pending = { kind: 'fuseDice' };
       return;
     case 'forgeFuseSymbol':
       if (run.screen !== 'forge' || run.forgeUsed || fusableSymbols(run).length === 0) invalid();
@@ -880,7 +866,7 @@ function startRun(x: Ctx, id: ArchetypeId, ascension: number) {
   const hp = def.hp + m.vitality * 5 - (ascension >= 5 ? 6 : 0) + (hasNode(m, 'K5') ? 6 : 0);
   const run: Run = {
     archetype: id, ascension, floor: 1, hp, maxHp: hp, gold: def.gold + (hasNode(m, 'T1') ? 15 : 0),
-    dice: [], reels: [], relics: [...def.relics], rings: [], ringSlots: hasNode(m, 'T7') ? 5 : 4, symLevels: {}, permMult: 1, blights: [], endless: false,
+    reels: [], relics: [...def.relics], rings: [], ringSlots: hasNode(m, 'T7') ? 5 : 4, symLevels: {}, permMult: 1, blights: [], endless: false,
     screen: 'combat', combat: null, shop: [], forgeUsed: false, pack: null,
     packReturn: 'crossroads', pending: null, reward: null, idSeq: 0, summary: null,
     stats: {
@@ -891,11 +877,10 @@ function startRun(x: Ctx, id: ArchetypeId, ascension: number) {
   };
   s.run = run;
   const ms = masteryOf(m, id);
-  def.dice.forEach((faces, i) => {
-    const use = i === 1 && ms.lv >= 2 && ms.loadout === 1 ? ALT_DIE[id] : faces;
-    run.dice.push({ id: x.nid('d'), faces: use.map((fc) => ({ ...fc })), level: 0 });
+  def.reels.forEach((strip, i) => {
+    const use = i === 1 && ms.lv >= 2 && ms.loadout === 1 ? ALT_REEL[id] : strip;
+    run.reels.push({ id: x.nid('r'), strip: [...use] });
   });
-  for (const strip of def.reels) run.reels.push({ id: x.nid('r'), strip: [...strip] });
   if (hasNode(m, 'M4')) run.reels[0].strip.push('clover');
   if (ms.lv >= 3) run.rings.push(newRing(x, SIGNATURE_RING[id]));
   m.runs++;
@@ -945,11 +930,11 @@ function startCombat(x: Ctx, elite: boolean) {
   const power = (x.node('K8') ? 1 : 0) + (x.has('galaxyAtlas') ? Math.floor((run.counters.lastPower ?? 0) * 0.5) : 0);
   const block = (x.has('warChest') ? Math.min(50, Math.floor(run.gold * 0.2)) : 0) + 8 * x.tal('fortress');
   run.combat = {
-    enemy, turn: 0, dice: [], strips, reels: strips.map(() => ({ pos: 0, locked: false, forced: null })),
+    enemy, turn: 0, strips, reels: strips.map(() => ({ pos: 0, locked: false, forced: null })),
     locks: 0, nudges: 0, respins: 0, fired: false, bonusFires: 0, bonusCap: 2, edge, power, turnMult: 1,
-    firesThisCombat: 0, nudgesUsed: 0, playerBlock: block, playerPoison: 2 * blightStacks(run, 'toxic'), playerWeak: blightStacks(run, 'cursed'), rollKey: 0, spinKey: 0,
+    firesThisCombat: 0, nudgesUsed: 0, playerBlock: block, playerPoison: 2 * blightStacks(run, 'toxic'), playerWeak: blightStacks(run, 'cursed'), spinKey: 0,
     log: [`${def.name} erscheint!`],
-    skillCd: 0, ultCharge: Math.min(ULT_MAX, run.ultBank), ultUsedThisTurn: false, tb: {}, cb: {}, lastDie: null,
+    skillCd: 0, ultCharge: Math.min(ULT_MAX, run.ultBank), ultUsedThisTurn: false, tb: {}, cb: {},
   };
   run.screen = 'combat';
   startPlayerTurn(x);
@@ -971,19 +956,6 @@ function spinReels(x: Ctx, c: Combat, all: boolean) {
     c.turnMult = safe(c.turnMult + 0.5);
     x.emit({ kind: 'popup', text: `KERN: ZUG ${fmtMult(c.turnMult)}`, tone: 'mult', target: 'center' });
   }
-}
-
-function rollDice(x: Ctx, c: Combat, onlyUnused = false, except = -1) {
-  if (onlyUnused) {
-    c.dice.forEach((d, i) => {
-      if (d.used || i === except) return;
-      const die = x.run.dice.find((dd) => dd.id === d.dieId);
-      if (die) d.face = { ...x.pick(die.faces) };
-    });
-  } else {
-    c.dice = x.run.dice.map((d: Die) => ({ dieId: d.id, face: { ...x.pick(d.faces) }, used: false }));
-  }
-  c.rollKey++;
 }
 
 function startPlayerTurn(x: Ctx) {
@@ -1017,15 +989,14 @@ function startPlayerTurn(x: Ctx) {
   c.bonusFires = 0;
   c.bonusCap = 2 + (x.has('echo') ? 2 : 0) + (x.has('chronos') ? 1 : 0);
   c.turnMult = 1;
-  rollDice(x, c);
-  if (x.tal('pairBonus')) {
-    const kinds = c.dice.map((d) => `${d.face.kind}${d.face.v}`);
-    if (new Set(kinds).size < kinds.length) {
+  spinReels(x, c, true);
+  if (x.tal('luckyStart')) {
+    const v = c.reels.map((_, i) => visibleSym(c, i));
+    if (v.some((y, i) => i > 0 && y !== 'blank' && y === v[i - 1])) {
       c.respins++;
-      x.emit({ kind: 'popup', text: 'PASCH! +1 NACHDREH', tone: 'heal', target: 'center' });
+      x.emit({ kind: 'popup', text: 'GLÜCKSSTART! +1 NACHDREH', tone: 'heal', target: 'center' });
     }
   }
-  spinReels(x, c, true);
 }
 
 function heal(x: Ctx, v: number): number {
@@ -1055,214 +1026,13 @@ function dealToEnemy(x: Ctx, dmg: number, pierce: number, count = 1): number {
   return dealt;
 }
 
-function useDie(x: Ctx, index: number) {
-  const c = combat(x);
-  const d = c.dice[index];
-  if (!d || d.used || c.pendingTarget) invalid();
-  d.used = true;
-  const pip = x.tal('extraPip');
-  const face: Face = pip && d.face.v > 0 ? { ...d.face, v: d.face.v + (d.face.kind === 'xmult' ? 5 * pip : d.face.kind === 'skull' ? 0 : pip) } : d.face;
-  if (x.tal('quickRoll') && !c.tb.firstDie) {
-    c.tb.firstDie = 1;
-    c.playerBlock += 3 * x.tal('quickRoll');
-  }
-  chargeUlt(x, ULT_GAIN.die);
-  c.lastDie = { ...face };
-  applyFace(x, face, index);
-}
-
-/** Wendet eine Würfelseite an (direkt genutzt oder per Konstellation kopiert). */
-function applyFace(x: Ctx, face: Face, index: number) {
-  const run = x.run;
-  const c = run.combat!;
-  const v = face.v;
-  const pm = playerMult(run, c);
-  const k4 = x.node('K4') ? 1 : 0;
-  const pop = (text: string, tone: FxEvent['tone'], target: FxEvent['target'] = 'center') => x.emit({ kind: 'popup', text, tone, target });
-  switch (face.kind) {
-    case 'atk': {
-      const dealt = dealToEnemy(x, safe(Math.round((v + (x.has('loaded') ? 2 : 0)) * pm)), 0);
-      pop(`-${fmt(dealt)}`, 'dmg', 'enemy');
-      break;
-    }
-    case 'fire': {
-      const dealt = dealToEnemy(x, safe(Math.round(v * pm * (c.tb.fireX2 ? 2 : 1))), 1);
-      pop(`-${fmt(dealt)} FEUER`, 'dmg', 'enemy');
-      break;
-    }
-    case 'skull': {
-      const dealt = dealToEnemy(x, safe(Math.round(c.enemy.maxHp * (v / 100) * pm)), 1);
-      pop(`HINRICHTUNG -${fmt(dealt)}`, 'dmg', 'enemy');
-      break;
-    }
-    case 'blk':
-      c.playerBlock += v;
-      pop(`+${v} BLK`, 'block', 'player');
-      break;
-    case 'gold':
-    case 'gem':
-      gainGold(x, v);
-      pop(`+${v} G`, 'gold', 'player');
-      break;
-    case 'seven':
-      gainGold(x, 7);
-      pop('+7 G', 'gold', 'player');
-      break;
-    case 'poison':
-      c.enemy.poison += v + k4;
-      pop(`+${v + k4} GIFT`, 'poison', 'enemy');
-      break;
-    case 'bleed':
-      c.enemy.bleed += v + k4;
-      pop(`+${v + k4} BLUT`, 'dmg', 'enemy');
-      break;
-    case 'heal':
-      heal(x, v);
-      break;
-    case 'wild':
-      c.respins++;
-      pop('+1 NACHDREH', 'info');
-      break;
-    case 'clover':
-      c.respins++;
-      c.nudges++;
-      pop('+1 NACHDREH +1 STUPS', 'heal');
-      break;
-    case 'nudge':
-      c.nudges++;
-      pop('+1 STUPS', 'info');
-      break;
-    case 'lock':
-      c.locks++;
-      pop('+1 HALTEN', 'info');
-      break;
-    case 'xmult':
-      c.turnMult = safe(c.turnMult * (1 + v / 100));
-      pop(`ZUG ${fmtMult(c.turnMult)}`, 'mult');
-      break;
-    case 'power':
-      c.power += v;
-      pop(`+${v} KRAFT`, 'dmg', 'player');
-      break;
-    case 'reroll':
-      rollDice(x, c, true, index);
-      pop('NEUWURF!', 'info');
-      break;
-    case 'bomb': {
-      const dealt = dealToEnemy(x, safe(Math.round(v * pm * (c.tb.fireX2 ? 2 : 1))), 1);
-      pop(`BUMM -${fmt(dealt)}`, 'dmg', 'enemy');
-      if (!x.has('blastShield') && setTier(run, 'fire') < 2) {
-        run.hp -= 1;
-        pop('-1 LP', 'hurt', 'player');
-        if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Eigene Explosion');
-      }
-      break;
-    }
-    case 'bolt': {
-      const dealt = dealToEnemy(x, safe(Math.round(v * pm)), 1, 2);
-      pop(`BLITZ -${fmt(dealt)}`, 'dmg', 'enemy');
-      break;
-    }
-    case 'star':
-      c.power += 1;
-      c.turnMult = safe(c.turnMult * (1 + v / 100));
-      pop(`+1 KRAFT · ZUG ${fmtMult(c.turnMult)}`, 'mult');
-      break;
-    case 'moon':
-      c.playerBlock += v;
-      heal(x, Math.ceil(v / 2));
-      pop(`+${v} BLK`, 'block', 'player');
-      break;
-    case 'ice':
-      c.enemy.chill = (c.enemy.chill ?? 0) + v;
-      pop(`+${v} FROST`, 'block', 'enemy');
-      break;
-    case 'key':
-      c.locks++;
-      c.respins++;
-      pop('+1 HALTEN +1 NACHDREH', 'info');
-      break;
-    case 'vortex':
-      c.enemy.poison = safe(Math.round(c.enemy.poison * 1.5));
-      c.enemy.bleed = safe(Math.round(c.enemy.bleed * 1.5));
-      pop('STRUDEL ×1.5', 'poison', 'enemy');
-      break;
-    case 'eye':
-      c.edge += v;
-      pop(`+${v} SCHÄRFE`, 'dmg', 'player');
-      break;
-    case 'tiara': {
-      const g = run.gold >= 100 ? v * 2 : v;
-      gainGold(x, g);
-      pop(`+${g} G`, 'gold', 'player');
-      break;
-    }
-    case 'bell': {
-      const uniq = new Set(c.reels.map((_, i) => visibleSym(c, i)).filter((y) => y !== 'blank')).size;
-      const dealt = dealToEnemy(x, safe(Math.round(v * uniq * pm)), 1);
-      pop(`DONG -${fmt(dealt)}`, 'dmg', 'enemy');
-      break;
-    }
-    case 'bash': {
-      const dealt = dealToEnemy(x, safe(Math.round(c.playerBlock * pm)), 0);
-      pop(`SCHILDSCHLAG -${fmt(dealt)}`, 'dmg', 'enemy');
-      break;
-    }
-    case 'infuse': {
-      const candidates = run.reels.map((r, i) => ({ r, i })).filter(({ r }) => r.strip.includes('blank') && r.strip.length > 3);
-      if (candidates.length > 0) {
-        const { r, i } = x.pick(candidates);
-        r.strip.splice(r.strip.indexOf('blank'), 1);
-        const cs = c.strips[i];
-        if (cs.includes('blank') && cs.length > 3) {
-          cs.splice(cs.indexOf('blank'), 1);
-          c.reels[i].pos %= cs.length;
-        }
-        pop(`WALZE ${i + 1}: NIETE ENTFERNT`, 'mult');
-      } else {
-        const i = x.int(run.reels.length);
-        run.reels[i].strip.push('gem');
-        c.strips[i].push('gem');
-        pop(`WALZE ${i + 1}: +JUWEL`, 'mult');
-      }
-      break;
-    }
-    default:
-      break;
-  }
-  checkEnemyDeath(x);
-}
-
-function slotDie(x: Ctx, index: number, reel: number) {
-  const run = x.run;
-  const c = combat(x);
-  const d = c.dice[index];
-  const r = c.reels[reel];
-  const sym = d ? FACE_INFO[d.face.kind].slot : null;
-  if (!d || d.used || !r || !sym || c.fired || c.pendingTarget) invalid();
-  d.used = true;
-  r.forced = sym;
-  c.tb[`slot${reel}`] = 1;
-  chargeUlt(x, ULT_GAIN.die);
-  c.lastDie = { ...d.face };
-  const k3 = x.node('K3') && !c.cb.k3;
-  if (k3) c.cb.k3 = 1;
-  if (d.face.kind === 'infuse' || x.has('infuser') || k3) {
-    run.reels[reel].strip.push(sym);
-    c.strips[reel].push(sym);
-    x.emit({ kind: 'popup', text: `INFUNDIERT! +${SYMBOLS[sym].name.toUpperCase()}`, tone: 'mult', target: 'center' });
-  } else {
-    x.emit({ kind: 'popup', text: 'ERZWUNGEN!', tone: 'info', target: 'center' });
-  }
-}
-
 /** Modifikatoren der aktuellen Auslösung aus Talenten, Sets, Lizenz und Zug-Buffs. */
 function payMods(x: Ctx, c: Combat): PayMods {
   const run = x.run;
   const tb = c.tb;
   const tier = (k: SetId) => setTier(run, k);
   const chill = (c.enemy.chill ?? 0) > 0;
-  const bonus = c.reels.map((r, i) => (tb[`slot${i}`] ? 2 * x.tal('heavyDie') : 0) + (r.locked ? x.tal('magnetism') : 0));
+  const bonus = c.reels.map((r) => x.tal('polish') + (r.forced ? 2 * x.tal('heavyForce') : 0) + (r.locked ? x.tal('magnetism') + (x.has('loaded') ? 2 : 0) : 0));
   return {
     fireX2: !!tb.fireX2,
     boltHits: (tb.boltHit ?? 0) + (tier('storm') >= 2 ? 1 : 0),
@@ -1355,7 +1125,6 @@ function fire(x: Ctx) {
       gold: run.gold,
       uniqueSyms: uniq,
       payline: syms,
-      diceSum: c.dice.reduce((n, d) => n + d.face.v, 0),
       chains: res.chains.map((ch) => ch.n),
       block: c.playerBlock + res.block,
       enemyPoison: c.enemy.poison,
@@ -1462,11 +1231,12 @@ function fire(x: Ctx) {
   if (res.poison > 0) x.emit({ kind: 'popup', text: `+${fmt(res.poison)} GIFT`, tone: 'poison', target: 'enemy' });
   const bigHit = total >= Math.max(15, c.enemy.maxHp * 0.2);
   if (bigHit || res.crits > 0) x.emit({ kind: 'shake', big: total >= c.enemy.maxHp * 0.35 || res.crits > 1, delay: cascade });
+  if (!c.tb.freeFire) chargeUlt(x, ULT_GAIN.fire);
   if (res.crits > 0) {
     if (x.has('bell')) heal(x, 4);
     if (x.has('ascendant')) run.permMult = safe(run.permMult * 1.05 ** res.crits);
     growRings(x, 'infinity', 0.25 * res.crits);
-    chargeUlt(x, ULT_GAIN.crit);
+    if (!c.tb.freeFire) chargeUlt(x, ULT_GAIN.crit);
     if (x.tal('luckyStreak')) c.cb.nextNudge = (c.cb.nextNudge ?? 0) + x.tal('luckyStreak');
     if (x.node('M5') && !c.tb.m5) {
       c.tb.m5 = 1;
@@ -1481,12 +1251,9 @@ function fire(x: Ctx) {
     }
   }
   if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', rr0 > 0 ? 'Blutpakt' : 'Eigene Explosion');
-  c.log.unshift(`${syms.join(' ')} → ${fmt(total)} Schaden`);
+  c.log.unshift(`${syms.map((y) => SYMBOLS[y].name).join(' ')} → ${fmt(total)} Schaden`);
   c.log.length = Math.min(c.log.length, 6);
-  c.reels.forEach((r, i) => {
-    r.forced = null;
-    delete c.tb[`slot${i}`];
-  });
+  c.reels.forEach((r) => (r.forced = null));
   if (checkEnemyDeath(x)) return;
   if (res.crits > 0 && c.bonusFires < c.bonusCap) {
     c.bonusFires++;
@@ -1503,8 +1270,10 @@ function freeFire(x: Ctx) {
   const pending = c.pendingTarget;
   c.fired = false;
   c.pendingTarget = undefined;
+  c.tb.freeFire = 1;
   fire(x);
   const run = x.s.run;
+  if (run?.combat) delete run.combat.tb.freeFire;
   if (!run || run.screen !== 'combat' || !run.combat) return;
   run.combat.pendingTarget = pending;
   if (wasFired) run.combat.fired = true;
@@ -1538,7 +1307,7 @@ function checkEnemyDeath(x: Ctx): boolean {
     run.rings.splice(glass, 1);
     x.emit({ kind: 'popup', text: 'GLASKANONE ZERBROCHEN!', tone: 'hurt', target: 'center', big: true });
   } else if (glass >= 0) run.counters.glassWins = (run.counters.glassWins ?? 0) + 1;
-  const freePack: PackKind = kind === 'boss' ? 'relic' : kind === 'elite' ? 'mythic' : x.rnd() < 0.5 ? 'dice' : 'reel';
+  const freePack: PackKind = kind === 'boss' ? 'relic' : kind === 'elite' ? 'mythic' : x.rnd() < 0.7 ? 'reel' : 'ring';
   run.reward = { gold: g, freePack };
   growRings(x, 'bountyRing', 0.1);
   if (kind === 'boss') growRings(x, 'eternity', 0.5);
@@ -1741,7 +1510,7 @@ function finishRun(x: Ctx, result: RunSummary['result'], killedBy: string | null
 // ================================================================ shop, forge & packs
 
 const BASE_PRICES: Record<ShopItem['id'], number> = {
-  dicePack: 35, reelPack: 30, relicPack: 75, ringPack: 60, upgradeDie: 45, removeSymbol: 35, heal: 25, newDie: 90,
+  reelPack: 30, relicPack: 75, ringPack: 60, removeSymbol: 35, heal: 25,
   ringSlot: 80, pedestal1: 0, pedestal2: 0, cleanse: 40,
 };
 
@@ -1756,8 +1525,7 @@ function sellValue(x: Ctx, key: string) {
 function makeShop(x: Ctx): ShopItem[] {
   const run = x.run;
   const m = (1 + 0.03 * Math.min(run.floor, 60)) * ascensionMods(run.ascension).priceMul * (1 + 0.15 * blightStacks(run, 'inflation'));
-  const ids: ShopItem['id'][] = ['dicePack', 'reelPack', 'relicPack', 'ringPack', 'upgradeDie', 'removeSymbol', 'heal'];
-  if (run.dice.length < 4) ids.push('newDie');
+  const ids: ShopItem['id'][] = ['reelPack', 'relicPack', 'ringPack', 'removeSymbol', 'heal'];
   if (run.ringSlots < MAX_RING_SLOTS) ids.push('ringSlot');
   if (x.node('S3') && run.blights.length > 0) ids.push('cleanse');
   const smith = x.tal('smithing') ? 0.8 : 1;
@@ -1791,12 +1559,11 @@ function buy(x: Ctx, id: ShopItem['id']) {
   const item = run.shop.find((i) => i.id === id);
   if (!item || item.sold || run.gold < item.price) invalid();
   switch (id) {
-    case 'dicePack':
     case 'reelPack':
     case 'relicPack':
     case 'ringPack':
       charge(x, id);
-      openPack(x, id === 'dicePack' ? 'dice' : id === 'reelPack' ? 'reel' : id === 'ringPack' ? 'ring' : 'relic', 'shop');
+      openPack(x, id === 'reelPack' ? 'reel' : id === 'ringPack' ? 'ring' : 'relic', 'shop');
       if (!run.pack || run.pack.options.length === 0) invalid();
       return;
     case 'ringSlot':
@@ -1815,13 +1582,6 @@ function buy(x: Ctx, id: ShopItem['id']) {
       charge(x, id);
       heal(x, Math.ceil(run.maxHp * 0.3));
       return;
-    case 'newDie':
-      charge(x, id);
-      run.dice.push({ id: x.nid('d'), faces: [fc('atk', 3), fc('blk', 3), fc('atk', 4), fc('blk', 4), fc('gold', 3), fc('nudge', 0)], level: 0 });
-      return;
-    case 'upgradeDie':
-      run.pending = { kind: 'upgradeDie' };
-      return;
     case 'removeSymbol':
       run.pending = { kind: 'removeSymbol' };
       return;
@@ -1834,8 +1594,6 @@ function buy(x: Ctx, id: ShopItem['id']) {
     }
   }
 }
-
-const fc = (kind: Face['kind'], v: number): Face => ({ kind, v });
 
 function pickRelic(x: Ctx, pool: string[], minRarity: number): string | null {
   const tier = x.s.meta.packTier;
@@ -1856,18 +1614,7 @@ function openPack(x: Ctx, kind: PackKind, ret: Run['screen']) {
   const run = x.run;
   const tier = x.s.meta.packTier;
   const options: PackOption[] = [];
-  if (kind === 'dice') {
-    const pool = FACE_POOL.slice(0, tier + 1).flat();
-    const seen = new Set<string>();
-    let guard = 0;
-    while (options.length < 3 && guard++ < 60) {
-      const face = x.pick(pool);
-      const k = `${face.kind}${face.v}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      options.push({ kind: 'face', face: { ...face } });
-    }
-  } else if (kind === 'reel') {
+  if (kind === 'reel') {
     const pool = SYMBOL_POOL.slice(0, tier + 1).flat();
     for (let i = 0; i < 3; i++) {
       const sym = x.pick(pool);
@@ -1911,10 +1658,6 @@ function pickOption(x: Ctx, index: number) {
   if (run.screen !== 'pack' || !run.pack || run.pending) invalid();
   const o = run.pack.options[index];
   if (!o) invalid();
-  if (o.kind === 'face') {
-    run.pending = { kind: 'faceTarget', face: o.face };
-    return;
-  }
   if (o.kind === 'symbol') {
     run.pending = { kind: 'symbolTarget', sym: o.sym, count: o.count };
     return;
@@ -1949,52 +1692,6 @@ function finishPack(x: Ctx) {
   goTo(x, run.packReturn);
 }
 
-export function fuseDiceFaces(a: Die, b: Die): Face[] {
-  return a.faces.map((fa, i) => {
-    const fb = b.faces[i] ?? fa;
-    const best = faceScore(fb) > faceScore(fa) ? fb : fa;
-    if (best.kind === 'blank') return { kind: 'atk', v: 4 };
-    return best.v > 0 ? { ...best, v: best.kind === 'xmult' ? best.v + 10 : best.v + 1 } : { ...best };
-  });
-}
-
-function chooseDie(x: Ctx, dieId: string) {
-  const run = x.run;
-  const p = run.pending;
-  const die = run.dice.find((d) => d.id === dieId);
-  if (!p || !die) invalid();
-  if (p.kind === 'faceTarget') {
-    p.dieId = dieId;
-    return;
-  }
-  if (p.kind === 'upgradeDie') {
-    charge(x, 'upgradeDie');
-    die.level++;
-    die.faces = die.faces.map((f0) =>
-      f0.kind === 'blank' ? { kind: 'atk', v: 3 } : f0.v > 0 ? { ...f0, v: f0.kind === 'xmult' ? f0.v + 10 : f0.v + 1 } : f0,
-    );
-    run.pending = null;
-    x.emit({ kind: 'popup', text: 'WÜRFEL VERBESSERT!', tone: 'crit', target: 'center' });
-    return;
-  }
-  if (p.kind === 'fuseDice') {
-    if (!p.first) {
-      p.first = dieId;
-      return;
-    }
-    if (p.first === dieId) invalid();
-    const a = run.dice.find((d) => d.id === p.first)!;
-    a.faces = fuseDiceFaces(a, die);
-    a.level = Math.max(a.level, die.level) + 1;
-    run.dice = run.dice.filter((d) => d.id !== dieId);
-    run.pending = null;
-    run.forgeUsed = true;
-    x.emit({ kind: 'popup', text: 'WÜRFEL VERSCHMOLZEN!', tone: 'crit', target: 'center', big: true });
-    return;
-  }
-  invalid();
-}
-
 export function fusableSymbols(run: Run): Sym[] {
   const counts = new Map<Sym, number>();
   for (const r of run.reels) for (const s of r.strip) counts.set(s, (counts.get(s) ?? 0) + 1);
@@ -2018,16 +1715,6 @@ function fuseSymbol(x: Ctx, sym: Sym) {
   run.pending = null;
   run.forgeUsed = true;
   x.emit({ kind: 'popup', text: `${SYMBOLS[sym].name.toUpperCase()} ST ${run.symLevels[sym]}!`, tone: 'crit', target: 'center', big: true });
-}
-
-function chooseFace(x: Ctx, faceIndex: number) {
-  const run = x.run;
-  const p = run.pending;
-  if (!p || p.kind !== 'faceTarget' || !p.dieId) invalid();
-  const die = run.dice.find((d) => d.id === p.dieId);
-  if (!die || faceIndex < 0 || faceIndex >= die.faces.length) invalid();
-  die.faces[faceIndex] = { ...p.face };
-  finishPack(x);
 }
 
 function chooseReel(x: Ctx, reelId: string) {
@@ -2131,14 +1818,10 @@ export function skillUsable(run: Run): boolean {
   if ((sk.goldCost ?? 0) > run.gold || (sk.hpCost ?? 0) >= run.hp) return false;
   if (SKILL_NEEDS_UNFIRED.has(run.archetype) && c.fired) return false;
   switch (run.archetype) {
-    case 'rogue':
-      return c.dice.some((d) => !d.used);
     case 'jeweler':
       return c.reels.some((_, i) => visibleSym(c, i) !== 'blank');
     case 'alchemist':
       return c.playerBlock > 0;
-    case 'astronomer':
-      return !!c.lastDie;
     case 'necro':
       return c.enemy.poison + c.enemy.bleed >= 4;
     case 'bomber':
@@ -2187,10 +1870,16 @@ function runSkill(x: Ctx, idx: number) {
   const e = c.enemy;
   switch (run.archetype) {
     case 'rogue': {
-      const d = c.dice[idx];
-      const die = d && !d.used ? run.dice.find((dd) => dd.id === d.dieId) : null;
-      if (!d || !die) invalid();
-      d.face = { ...die.faces.reduce((b, f0) => (faceScore(f0) > faceScore(b) ? f0 : b)) };
+      const r = c.reels[idx];
+      if (!r) invalid();
+      const cnt = new Map<Sym, number>();
+      c.reels.forEach((_, i) => {
+        const y = visibleSym(c, i);
+        if (i !== idx && y !== 'blank') cnt.set(y, (cnt.get(y) ?? 0) + 1);
+      });
+      const best = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0];
+      r.forced = best ? best[0] : 'dagger';
+      c.spinKey++;
       break;
     }
     case 'assassin':
@@ -2220,9 +1909,11 @@ function runSkill(x: Ctx, idx: number) {
       c.tb.boltHit = (c.tb.boltHit ?? 0) + 1;
       break;
     case 'astronomer':
-      paySkill(x);
-      applyFace(x, c.lastDie!, -1);
-      return;
+      if (!c.reels[idx]) invalid();
+      c.reels[idx].forced = 'star';
+      c.power += 1;
+      c.spinKey++;
+      break;
     case 'jeweler': {
       const sym = c.reels[idx] ? visibleSym(c, idx) : 'blank';
       if (sym === 'blank') invalid();
@@ -2279,7 +1970,7 @@ function targetSkill(x: Ctx, index: number) {
     c.targetReel = undefined;
     return;
   }
-  if (t === 'die' || t === 'reel') return runSkill(x, index);
+  if (t === 'reel') return runSkill(x, index);
   const ri = c.targetReel ?? -1;
   const strip = c.strips[ri];
   if (!strip || index >= strip.length) invalid();
@@ -2313,7 +2004,8 @@ function useUlt(x: Ctx) {
   const pm = playerMult(run, c);
   switch (run.archetype) {
     case 'rogue': {
-      const sym = c.dice.map((d) => FACE_INFO[d.face.kind].slot).find((y) => y) ?? 'dagger';
+      const first = visibleSym(c, 0);
+      const sym = first === 'blank' ? 'dagger' : first;
       c.reels.forEach((r) => (r.forced = sym));
       break;
     }
@@ -2568,14 +2260,8 @@ export function deserialize(raw: string | null): GameState | null {
     if (!s.meta || typeof s.version !== 'number') return null;
     s.meta = { ...defaultMeta(), ...s.meta };
     s.events = [];
-    if (s.version === 3 && s.run) {
-      // v3 → v4: Lauf behalten, neue Progressionsfelder ergänzen
-      s.run = { ...freshProgress(), ...s.run };
-      if (s.run.combat) s.run.combat = { skillCd: 0, ultCharge: 0, ultUsedThisTurn: false, tb: {}, cb: {}, lastDie: null, ...(s.run.combat as Partial<Combat>) } as Combat;
-      s.version = SAVE_VERSION;
-    }
     if (s.version !== SAVE_VERSION) {
-      // older save: keep meta progression, drop the incompatible run
+      // ältere Spielstände (mit Würfeln): Meta behalten, laufenden Lauf verwerfen
       s.run = null;
       s.version = SAVE_VERSION;
     }

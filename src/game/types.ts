@@ -3,31 +3,9 @@ export type Sym =
   | 'bleed' | 'flame' | 'heart' | 'gem' | 'skull' | 'clover' | 'seven'
   | 'bomb' | 'bolt' | 'star' | 'moon' | 'ice' | 'key' | 'vortex' | 'eye' | 'tiara' | 'bell';
 
-export type FaceKind =
-  | 'atk' | 'blk' | 'gold' | 'poison' | 'wild' | 'nudge' | 'lock' | 'heal' | 'blank'
-  | 'xmult' | 'power' | 'bleed' | 'fire' | 'gem' | 'skull' | 'clover' | 'seven' | 'infuse' | 'reroll'
-  | 'bomb' | 'bolt' | 'star' | 'moon' | 'ice' | 'key' | 'vortex' | 'eye' | 'tiara' | 'bell' | 'bash';
-
-export interface Face {
-  kind: FaceKind;
-  v: number;
-}
-
-export interface Die {
-  id: string;
-  faces: Face[];
-  level: number;
-}
-
 export interface Reel {
   id: string;
   strip: Sym[];
-}
-
-export interface RolledDie {
-  dieId: string;
-  face: Face;
-  used: boolean;
 }
 
 export interface ReelState {
@@ -68,7 +46,6 @@ export interface Enemy {
 export interface Combat {
   enemy: Enemy;
   turn: number;
-  dice: RolledDie[];
   strips: Sym[][];
   reels: ReelState[];
   locks: number;
@@ -85,19 +62,17 @@ export interface Combat {
   playerBlock: number;
   playerPoison: number;
   playerWeak: number;
-  rollKey: number;
   spinKey: number;
   log: string[];
   skillCd: number;
   ultCharge: number;
   ultUsedThisTurn: boolean;
-  /** Skill/Ult wartet auf ein Ziel: Würfel, Walze, Symbol der Walze `targetReel`, oder Vorsehung (alle Walzen nacheinander). */
-  pendingTarget?: 'reel' | 'die' | 'symbol' | 'providence';
+  /** Skill/Ult wartet auf ein Ziel: Walze, Symbol der Walze `targetReel`, oder Vorsehung (alle Walzen nacheinander). */
+  pendingTarget?: 'reel' | 'symbol' | 'providence';
   targetReel?: number;
   tb: Record<string, number>; // Zug-Buffs (werden zu Zugbeginn geleert)
   cb: Record<string, number>; // Kampf-Zähler
   foresight?: number[][]; // vorab gewürfelte Walzenpositionen (Dritter Blick)
-  lastDie?: Face | null;
 }
 
 export type ArchetypeId =
@@ -118,7 +93,7 @@ export interface RunStats {
   ringsTriggered: number;
 }
 
-export type PackKind = 'dice' | 'reel' | 'relic' | 'mythic' | 'ring';
+export type PackKind = 'reel' | 'relic' | 'mythic' | 'ring';
 
 export interface RingInst {
   uid: string;
@@ -127,22 +102,18 @@ export interface RingInst {
 }
 
 export type PackOption =
-  | { kind: 'face'; face: Face }
   | { kind: 'symbol'; sym: Sym; count: number }
   | { kind: 'relic'; relic: string }
   | { kind: 'ring'; ring: string };
 
 export type Pending =
-  | { kind: 'faceTarget'; face: Face; dieId?: string }
   | { kind: 'symbolTarget'; sym: Sym; count: number }
-  | { kind: 'upgradeDie' }
   | { kind: 'removeSymbol'; reelId?: string }
-  | { kind: 'fuseDice'; first?: string }
   | { kind: 'fuseSymbol' }
   | { kind: 'ringReplace'; ring: string; fromPack: boolean };
 
 export interface ShopItem {
-  id: 'dicePack' | 'reelPack' | 'relicPack' | 'ringPack' | 'upgradeDie' | 'removeSymbol' | 'heal' | 'newDie' | 'ringSlot' | 'pedestal1' | 'pedestal2' | 'cleanse';
+  id: 'reelPack' | 'relicPack' | 'ringPack' | 'removeSymbol' | 'heal' | 'ringSlot' | 'pedestal1' | 'pedestal2' | 'cleanse';
   price: number;
   sold: boolean;
   ring?: string;
@@ -158,7 +129,6 @@ export interface Run {
   hp: number;
   maxHp: number;
   gold: number;
-  dice: Die[];
   reels: Reel[];
   relics: string[];
   rings: RingInst[];

@@ -1,6 +1,6 @@
 # Reel Rogue 🎰🗡️🎲
 
-Mobile-Roguelike im Querformat (16-Bit-Pixel-Art, komplett auf Deutsch): Würfeln, Kampf-Slotwalzen drehen, Dolche zu Hageln verketten, Booster-Packs draften, Ringe kombinieren, Endlosmodus, Prestige.
+Mobile-Roguelike im Querformat (16-Bit-Pixel-Art, komplett auf Deutsch): Kampf-Slotwalzen drehen, Dolche zu Hageln verketten, Booster-Packs draften, Ringe kombinieren, Endlosmodus, Prestige.
 React + Vite + Tailwind + Capacitor (Android).
 
 ```sh

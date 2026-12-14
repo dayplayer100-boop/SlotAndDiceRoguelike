@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Sprite } from '../art/Sprite';
 import {
-  ARCHETYPES, ARCHETYPE_ORDER, BLIGHTS, FACE_INFO, META_UPGRADES, PACK_TIERS, RARITY, RARITY_COLOR, RELICS, SYMBOLS,
+  ARCHETYPES, ARCHETYPE_ORDER, BLIGHTS, META_UPGRADES, PACK_TIERS, RARITY, RARITY_COLOR, RELICS, SYMBOLS,
 } from '../game/data';
 import { computeScore, endlessScaling, fusableSymbols, hasNode, isBossFloor, loopOf, shardsFor, shopRerollPrice, stageName, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
 import type { GameState, Meta, PackKind, PackOption, Run, ShopItem } from '../game/types';
 import { BuildInfo, MasteryInfo } from './Progression';
-import { FaceTile, faceText, Modal, RelicIcon, Title } from './common';
+import { Modal, RelicIcon, Title } from './common';
 import { RingIcon, RingRail } from './Rings';
 import { RINGS } from '../game/rings';
 import { sfx } from '../game/sfx';
@@ -46,7 +46,7 @@ export function MenuView({ state, dispatch, onHelp, onLicense, onContinue, onSet
           <Sprite name="slotmachine" size={56} className="bob" />
           <div>
             <h1 className="font-pixel text-[22px] leading-tight text-gold text-outline">REEL<br />ROGUE</h1>
-            <p className="mt-1 text-[10px] text-white/60">Würfel • Walzen • Dolche • Endlos</p>
+            <p className="mt-1 text-[10px] text-white/60">Walzen • Ringe • Dolche • Endlos</p>
           </div>
         </div>
         {hasRun && run && (
@@ -144,7 +144,7 @@ export function MenuView({ state, dispatch, onHelp, onLicense, onContinue, onSet
 
 // ================================================================= reward / crossroads / path / boss
 
-const PACK_LABEL: Record<PackKind, string> = { dice: 'WÜRFEL', reel: 'WALZEN', relic: 'RELIKT', mythic: 'MYTHISCHER', ring: 'RING' };
+const PACK_LABEL: Record<PackKind, string> = { reel: 'WALZEN', relic: 'RELIKT', mythic: 'MYTHISCHER', ring: 'RING' };
 
 export function RewardView({ run, dispatch }: { run: Run; dispatch: D }) {
   const r = run.reward!;
@@ -179,8 +179,8 @@ export function CrossroadsView({ run, dispatch }: { run: Run; dispatch: D }) {
     <div className="flex h-full flex-col items-center justify-center gap-5 px-6">
       <Title className="text-[14px]">WEGGABELUNG — EBENE {run.floor} GESCHAFFT</Title>
       <div className="flex gap-6">
-        <NodeCard sprite="shop" title="SCHWARZMARKT" desc="Booster-Packs, Würfel-Upgrades, Walzen ausdünnen, Heilung." accent="#feae34" onClick={() => dispatch({ type: 'visit', node: 'shop' })} />
-        <NodeCard sprite="anvil" title="RAST / SCHMIEDE" desc="35% heilen, ODER zwei Würfel verschmelzen, ODER 2 Symbole zu +50% Stufe verschmelzen." accent="#f77622" onClick={() => dispatch({ type: 'visit', node: 'forge' })} />
+        <NodeCard sprite="shop" title="SCHWARZMARKT" desc="Booster-Packs, Ringe, Walzen ausdünnen, Heilung." accent="#feae34" onClick={() => dispatch({ type: 'visit', node: 'shop' })} />
+        <NodeCard sprite="anvil" title="RAST / SCHMIEDE" desc="35% heilen ODER 2 Symbole zu +50% Stufe verschmelzen." accent="#f77622" onClick={() => dispatch({ type: 'visit', node: 'forge' })} />
         <NodeCard sprite="arrows" title="WEITERZIEHEN" desc="Direkt zur nächsten Begegnung." accent="#8b8b9b" onClick={() => dispatch({ type: 'skipNode' })} />
       </div>
     </div>
@@ -202,7 +202,7 @@ export function PathView({ run, dispatch }: { run: Run; dispatch: D }) {
           <NodeCard sprite="devil" title="BOSS" desc="Der Akt-Boss versperrt den Weg. Relikt-Booster bei Sieg." accent="#e43b44" onClick={() => dispatch({ type: 'nextFight', elite: false })} />
         ) : (
           <>
-            <NodeCard sprite="skullEnemy" title="KAMPF" desc="Normaler Kampf. Gratis Würfel- oder Walzen-Booster." accent="#63c74d" onClick={() => dispatch({ type: 'nextFight', elite: false })} />
+            <NodeCard sprite="skullEnemy" title="KAMPF" desc="Normaler Kampf. Gratis Walzen- oder Ring-Booster." accent="#63c74d" onClick={() => dispatch({ type: 'nextFight', elite: false })} />
             <NodeCard sprite="dragon" title="ELITE (RISIKO)" desc="Viel härterer Kampf — garantiert MYTHISCHER Booster." accent="#c050ff" onClick={() => dispatch({ type: 'nextFight', elite: true })} />
           </>
         )}
@@ -283,13 +283,10 @@ export function SummaryView({ run, dispatch }: { run: Run; dispatch: D }) {
 // ================================================================= shop & forge
 
 const SHOP_INFO: Record<ShopItem['id'], { sprite: string; name: string; desc: string }> = {
-  dicePack: { sprite: 'die', name: 'WÜRFEL-BOOSTER', desc: 'Wähle 1 von 3 Würfelseiten' },
-  reelPack: { sprite: 'reel', name: 'WALZEN-BOOSTER', desc: 'Wähle 1 von 3 Walzensymbolen' },
+  reelPack: { sprite: 'reel', name: 'WALZEN-BOOSTER', desc: 'Wähle 1 von 3 Symbolen' },
   relicPack: { sprite: 'pack', name: 'RELIKT-BOOSTER', desc: 'Wähle 1 von 3 Relikten' },
-  upgradeDie: { sprite: 'xmult', name: 'WÜRFEL VERBESSERN', desc: 'Alle Seiten +1 (×MULTI +10%), leere → ANG 3' },
-  removeSymbol: { sprite: 'blank', name: 'WALZE AUSDÜNNEN', desc: 'Entferne ein Symbol von einer Walze' },
+  removeSymbol: { sprite: 'blank', name: 'WALZE AUSDÜNNEN', desc: 'Entfernt 1 Symbol' },
   heal: { sprite: 'heart', name: 'TRANK', desc: 'Heilt 30% der max. LP' },
-  newDie: { sprite: 'die', name: 'EXTRA-WÜRFEL', desc: 'Neuer Basiswürfel (max. 4)' },
   ringPack: { sprite: 'ring', name: 'RING-BOOSTER', desc: 'Wähle 1 von 3 Ringen' },
   ringSlot: { sprite: 'emptySlot', name: 'RINGPLATZ', desc: '+1 Ringplatz (max. 6)' },
   pedestal1: { sprite: 'ring', name: 'RING', desc: '' },
@@ -371,7 +368,6 @@ export function ForgeView({ run, meta, dispatch }: { run: Run; meta: Meta; dispa
         </div>
         <div className="flex gap-4">
           <NodeCard sprite="heart" title="RASTEN" desc={`${hasNode(meta, 'M6') ? 56 : 35}% heilen (${Math.ceil(run.maxHp * 0.35 * (hasNode(meta, 'M6') ? 1.6 : 1))} LP).`} accent="#ff6b97" disabled={run.forgeUsed} onClick={() => dispatch({ type: 'forgeRest' })} />
-          <NodeCard sprite="die" title="WÜRFEL VERSCHMELZEN" desc="Zwei Würfel vereinen: beste Seite je Position, jeweils +1. Bündelt Kraft." accent="#2ce8f5" disabled={run.forgeUsed || run.dice.length < 2} onClick={() => dispatch({ type: 'forgeFuseDice' })} />
           <NodeCard sprite="gem" title="SYMBOLE VERSCHMELZEN" desc="2 Kopien eines Symbols einschmelzen → Symbol +50% Stärke für den Lauf (dünnt Walzen aus!)." accent="#63c74d" disabled={run.forgeUsed || fusable.length === 0} onClick={() => dispatch({ type: 'forgeFuseSymbol' })} />
         </div>
         {extra && <button className="px-btn btn-violet text-[10px]" disabled={run.gold < 10} onClick={() => dispatch({ type: 'forgeExtra' })}>SCHMIEDEPASS: 2. AKTION FÜR 10G</button>}
@@ -393,16 +389,7 @@ export function Loadout({ run, dispatch }: { run: Run; dispatch?: D }) {
           <div className="pt-3"><RingRail run={run} dispatch={dispatch} fx={[]} compact /></div>
         </>
       )}
-      <span className="font-pixel text-[8px] text-white/60">WÜRFEL</span>
-      {run.dice.map((d) => (
-        <div key={d.id} className="flex gap-1">
-          {d.faces.map((fc, i) => (
-            <span key={i} className="bg-[#efe9f6]" style={{ boxShadow: '0 0 0 2px #140c1c' }}><FaceTile face={fc} size={30} /></span>
-          ))}
-          {d.level > 0 && <span className="self-center font-pixel text-[7px] text-gold">+{d.level}</span>}
-        </div>
-      ))}
-      <span className="mt-1 font-pixel text-[8px] text-white/60">WALZEN</span>
+      <span className="font-pixel text-[8px] text-white/60">WALZEN</span>
       {run.reels.map((r) => (
         <div key={r.id} className="flex flex-wrap gap-0.5 bg-ink p-1">
           {r.strip.map((s, i) => <Sprite key={i} name={s} size={18} />)}
@@ -426,7 +413,6 @@ export function Loadout({ run, dispatch }: { run: Run; dispatch?: D }) {
 // ================================================================= booster pack (foil tear)
 
 function optionView(o: PackOption) {
-  if (o.kind === 'face') return { sprite: FACE_INFO[o.face.kind].sprite, title: faceText(o.face), desc: FACE_INFO[o.face.kind].desc, color: '#f4f4f4', face: o.face };
   if (o.kind === 'symbol') return { sprite: o.sym, title: `${o.count}× ${SYMBOLS[o.sym].name.toUpperCase()}`, desc: SYMBOLS[o.sym].desc, color: SYMBOLS[o.sym].color };
   if (o.kind === 'ring') {
     const g = RINGS[o.ring];
@@ -462,7 +448,7 @@ export function PackView({ run, meta, dispatch }: { run: Run; meta: Meta; dispat
               <div className="foil absolute inset-0" style={{ boxShadow: '0 0 0 3px #140c1c, 0 8px 0 rgba(0,0,0,.5)' }} />
               <div className="foil-sheen absolute inset-0" />
               <div className="absolute inset-x-3 top-12 bottom-6 flex flex-col items-center justify-center gap-2 bg-ink/85" style={{ boxShadow: '0 0 0 3px #140c1c' }}>
-                <Sprite name={pack.kind === 'dice' ? 'die' : pack.kind === 'reel' ? 'reel' : pack.kind === 'mythic' ? 'crown' : pack.kind === 'ring' ? 'ring' : 'pack'} tint={pack.kind === 'ring' ? 'ring:Yy:R' : null} size={48} />
+                <Sprite name={pack.kind === 'reel' ? 'reel' : pack.kind === 'mythic' ? 'crown' : pack.kind === 'ring' ? 'ring' : 'pack'} tint={pack.kind === 'ring' ? 'ring:Yy:R' : null} size={48} />
                 <span className="font-pixel text-[9px] text-gold2">{label}</span>
                 <span className="font-pixel text-[6px] text-white/60">BOOSTER × 3</span>
               </div>
@@ -492,7 +478,7 @@ export function PackView({ run, meta, dispatch }: { run: Run; meta: Meta; dispat
                   onClick={() => dispatch({ type: 'pickOption', index: i })}
                 >
                   {'rarity' in v && <span className="font-pixel text-[7px]" style={{ color: v.color }}>{v.rarity?.toUpperCase()}</span>}
-                  {'ring' in v && v.ring ? <RingIcon ring={v.ring} size={56} /> : 'face' in v && v.face ? <span className="bg-[#efe9f6] p-1" style={{ boxShadow: '0 0 0 3px #140c1c' }}><FaceTile face={v.face} size={54} /></span> : <Sprite name={v.sprite} size={56} />}
+                  {'ring' in v && v.ring ? <RingIcon ring={v.ring} size={56} /> : <Sprite name={v.sprite} size={56} />}
                   <span className="font-pixel text-[8px]" style={{ color: v.color }}>{v.title}</span>
                   <span className="text-[10px] leading-tight text-white/70">{v.desc}</span>
                 </button>
@@ -518,31 +504,7 @@ function PendingModal({ run, dispatch }: { run: Run; dispatch: D }) {
   const cancel = () => dispatch({ type: 'cancelPending' });
   let title = '';
   let body: ReactNode = null;
-  const dieRow = (filter?: (id: string) => boolean) =>
-    run.dice.filter((d) => !filter || filter(d.id)).map((d) => (
-      <button key={d.id} className="flex gap-1 bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseDie', dieId: d.id })}>
-        {d.faces.map((fc, i) => <span key={i} className="bg-[#efe9f6]" style={{ boxShadow: '0 0 0 2px #140c1c' }}><FaceTile face={fc} size={34} /></span>)}
-      </button>
-    ));
-  if ((p.kind === 'faceTarget' && !p.dieId) || p.kind === 'upgradeDie') {
-    title = p.kind === 'upgradeDie' ? 'WELCHEN WÜRFEL VERBESSERN?' : `${faceText(p.face)} ZU WELCHEM WÜRFEL?`;
-    body = dieRow();
-  } else if (p.kind === 'fuseDice') {
-    title = p.first ? 'MIT WELCHEM WÜRFEL VERSCHMELZEN? (WIRD VERBRAUCHT)' : 'VERSCHMELZEN: WÜRFEL ZUM BEHALTEN WÄHLEN';
-    body = dieRow((id) => id !== p.first);
-  } else if (p.kind === 'faceTarget') {
-    const die = run.dice.find((d) => d.id === p.dieId)!;
-    title = `WELCHE SEITE DURCH ${faceText(p.face)} ERSETZEN?`;
-    body = (
-      <div className="grid grid-cols-6 gap-2">
-        {die.faces.map((fc, i) => (
-          <button key={i} className="flex items-center justify-center bg-[#efe9f6] p-1 active:translate-y-0.5" style={{ boxShadow: '0 0 0 3px #140c1c' }} onClick={() => dispatch({ type: 'chooseFace', faceIndex: i })}>
-            <FaceTile face={fc} size={44} />
-          </button>
-        ))}
-      </div>
-    );
-  } else if (p.kind === 'symbolTarget' || (p.kind === 'removeSymbol' && !p.reelId)) {
+  if (p.kind === 'symbolTarget' || (p.kind === 'removeSymbol' && !p.reelId)) {
     title = p.kind === 'symbolTarget' ? `${p.count}× ${SYMBOLS[p.sym].name.toUpperCase()} AUF WELCHE WALZE?` : 'VON WELCHER WALZE EIN SYMBOL ENTFERNEN?';
     body = run.reels.map((r, ri) => (
       <button key={r.id} className="flex flex-wrap items-center gap-0.5 bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseReel', reelId: r.id })}>
@@ -642,14 +604,14 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       <Title className="mb-3 text-[12px]">ANLEITUNG</Title>
       <div className="grid grid-cols-2 gap-4 text-[11px] leading-snug text-white/80">
         <div className="space-y-2">
-          <p><b className="text-gold">ZUG:</b> Würfel rollen, Walzen drehen. Würfel direkt nutzen oder antippen und dann eine Walze, um das Symbol zu ERZWINGEN. Walzen halten / stupsen / nachdrehen, dann mit LOS! die Gewinnlinie auslösen.</p>
+          <p><b className="text-gold">ZUG:</b> Walzen drehen. Walze antippen: HALTEN oder STUPSEN. NACHDREHEN dreht alle freien Walzen neu. Dann mit LOS! die Gewinnlinie auslösen. Kritischer Ausbruch = Bonusdreh.</p>
           <p><b className="text-gold">KETTEN:</b> gleiche Nachbarsymbole kombinieren: 2 = ×1.25, 3 = ×1.75 + KRIT (Bonusdreh), 4 = ×2.25, 5 = ×3. Joker verbinden Ketten.</p>
           <p><b className="text-gold">DOLCHHAGEL:</b> Dolche bauen SCHÄRFE auf; 2+ Dolche feuern n + Schärfe/2 Treffer, halb durchdringend. KRAFT gibt festen Schaden pro Treffer, BLUTUNG noch mehr.</p>
-          <p><b className="text-gold">+ vs ×:</b> feste Werte addieren sich zuerst, dann greift ×MULTI: ×MULTI-Würfel, JUWEL-Ketten, GLÜCKS-7-Jackpots und Relikte multiplizieren sich. Danach feuern die RINGE von links nach rechts.</p>
+          <p><b className="text-gold">+ vs ×:</b> feste Werte addieren sich zuerst, dann greift ×MULTI: Skills/Ults, JUWEL-Ketten, GLÜCKS-7-Jackpots und Relikte multiplizieren sich. Danach feuern die RINGE von links nach rechts.</p>
         </div>
         <div className="space-y-2">
           <p><b className="text-gold">ABSICHTEN:</b> die Blase über dem Gegner zeigt seinen nächsten Zug: Angriff, Block, Schwäche, Blockade (Nieten), Gift, Aufladen (×2), Heilung, Diebstahl (Gold). FROST am Gegner senkt seinen Schaden um 10% je Stapel.</p>
-          <p><b className="text-gold">SKILL & ULT:</b> jeder Held hat einen Skill (Abklingzeit in Zügen) und eine Ultimative. Die Ult lädt sich durch Kritische Ausbrüche, Kills und genutzte Würfel auf 100% und ist 1× pro Zug einsetzbar.</p>
+          <p><b className="text-gold">SKILL & ULT:</b> jeder Held hat einen Skill (Abklingzeit in Zügen) und eine Ultimative. Die Ult lädt sich durch Kritische Ausbrüche, Kills und Auslösungen auf 100% und ist 1× pro Zug einsetzbar.</p>
           <p><b className="text-gold">STUFEN & TALENTE:</b> Kämpfe geben EP (cyan Leiste). Bei Aufstieg wählst du 1 von 3 Talenten. Relikte und Ringe mit gleichem Tag geben Set-Boni ab 3/5/7 Teilen; manche Kombinationen entwickeln sich (siehe TASCHE).</p>
           <p><b className="text-gold">LIZENZ:</b> im Hauptmenü dauerhafte Knoten für Splitter freischalten. Helden steigen zusätzlich in der Meisterschaft auf.</p>
           <p><b className="text-gold">KARTE:</b> nach jedem Kampf Schwarzmarkt oder Rast/Schmiede wählen, dann normaler Kampf oder riskante ELITE (mythischer Booster).</p>
