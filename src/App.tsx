@@ -223,7 +223,7 @@ export default function App() {
             <button className="px-btn btn-dark px-2 py-1.5" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="Ton">{muted ? '♪̸' : '♪'}</button>
             <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setBag(true)}>TASCHE</button>
             <button className="px-btn btn-dark relative px-2 py-1.5" onClick={() => setShowSettings(true)} aria-label="Einstellungen">
-              ⚙{upd.kind === 'new' && <span className="blink absolute -right-1 -top-1 h-2.5 w-2.5 bg-gold" />}
+              <Sprite name="gear" size={14} />{upd.kind === 'new' && <span className="blink absolute -right-1 -top-1 h-2.5 w-2.5 bg-gold" />}
             </button>
           </header>
         )}

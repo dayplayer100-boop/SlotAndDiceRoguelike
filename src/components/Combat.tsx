@@ -32,6 +32,8 @@ function intentView(i: Intent, e: Enemy, asc: number) {
       return { sprite: 'xmult', text: 'x2 NÄCHST', color: '#f77622', label: 'LÄDT AUF' };
     case 'heal':
       return { sprite: 'heart', text: `${i.v}%`, color: '#3e8948', label: 'HEILUNG' };
+    case 'steal':
+      return { sprite: 'coin', text: `-${i.v}G`, color: '#c7741e', label: 'DIEBSTAHL' };
   }
 }
 
@@ -288,6 +290,7 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
           {e.block > 0 && <Chip sprite="shield" text={fmt(e.block)} color="#2ce8f5" />}
           {e.poison > 0 && <Chip sprite="poison" text={fmt(e.poison)} color="#b6f05a" />}
           {e.bleed > 0 && <Chip sprite="bleed" text={fmt(e.bleed)} color="#ff6b97" />}
+          {(e.chill ?? 0) > 0 && <Chip sprite="ice" text={`${e.chill}`} color="#2ce8f5" />}
           {e.charged && <Chip sprite="xmult" text="x2" color="#f77622" />}
         </div>
       </section>

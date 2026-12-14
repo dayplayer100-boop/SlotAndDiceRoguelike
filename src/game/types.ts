@@ -1,10 +1,12 @@
 export type Sym =
   | 'dagger' | 'shield' | 'coin' | 'poison' | 'mult' | 'blank'
-  | 'bleed' | 'flame' | 'heart' | 'gem' | 'skull' | 'clover' | 'seven';
+  | 'bleed' | 'flame' | 'heart' | 'gem' | 'skull' | 'clover' | 'seven'
+  | 'bomb' | 'bolt' | 'star' | 'moon' | 'ice' | 'key' | 'vortex' | 'eye' | 'tiara' | 'bell';
 
 export type FaceKind =
   | 'atk' | 'blk' | 'gold' | 'poison' | 'wild' | 'nudge' | 'lock' | 'heal' | 'blank'
-  | 'xmult' | 'power' | 'bleed' | 'fire' | 'gem' | 'skull' | 'clover' | 'seven' | 'infuse' | 'reroll';
+  | 'xmult' | 'power' | 'bleed' | 'fire' | 'gem' | 'skull' | 'clover' | 'seven' | 'infuse' | 'reroll'
+  | 'bomb' | 'bolt' | 'star' | 'moon' | 'ice' | 'key' | 'vortex' | 'eye' | 'tiara' | 'bell' | 'bash';
 
 export interface Face {
   kind: FaceKind;
@@ -40,7 +42,8 @@ export type Intent =
   | { type: 'attackBlock'; v: number; b: number }
   | { type: 'debuff'; debuff: 'weak' | 'jam' | 'poison'; v: number }
   | { type: 'charge' }
-  | { type: 'heal'; v: number };
+  | { type: 'heal'; v: number }
+  | { type: 'steal'; v: number };
 
 export interface Enemy {
   key: string;
@@ -53,6 +56,7 @@ export interface Enemy {
   poison: number;
   bleed: number;
   charged: boolean;
+  chill?: number;
   intents: Intent[];
   intentIdx: number;
   kind: 'normal' | 'elite' | 'boss';
@@ -85,7 +89,9 @@ export interface Combat {
   log: string[];
 }
 
-export type ArchetypeId = 'rogue' | 'assassin' | 'highroller' | 'alchemist';
+export type ArchetypeId =
+  | 'rogue' | 'assassin' | 'highroller' | 'alchemist'
+  | 'paladin' | 'pyro' | 'stormcaller' | 'astronomer' | 'jeweler' | 'bellringer' | 'locksmith' | 'necro' | 'bomber' | 'seer';
 
 export interface RunStats {
   damageDealt: number;

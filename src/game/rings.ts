@@ -45,6 +45,23 @@ export const RINGS: Record<string, RingDef> = {
   ouroboros: { name: 'Ouroboros', rarity: 3, gem: 'E', short: '×RINGE', desc: '×(Anzahl angelegter Ringe).' },
   singularity: { name: 'Singularität', rarity: 3, gem: 'K', short: '×QUADRAT', desc: 'Wendet den bisherigen Ring-Multiplikator ein zweites Mal an (quadriert ihn).' },
   goldenRatio: { name: 'Goldener Schnitt', rarity: 3, gem: 'Y', short: '×1.618^L', desc: '×1.618 für jeden Ring LINKS davon.' },
+  // ---------------- Erweiterung
+  frostBand: { name: 'Frostreif', rarity: 0, gem: 'B', short: '×1.5 FROST', desc: '×1.5 Schaden, wenn der Gegner Frost hat.' },
+  silverLoop: { name: 'Silberschlinge', rarity: 0, gem: 'w', short: '+2/EBENE', desc: '+2 fester Schaden pro erreichter Ebene.' },
+  rubyBand: { name: 'Rubinreif', rarity: 0, gem: 'R', short: '×1.4 VOLL', desc: '×1.4 Schaden bei vollen LP.' },
+  starBand: { name: 'Sternreif', rarity: 0, gem: 'L', short: '+KRAFT/TREFF', desc: '+Kraft als Bonus pro Treffer (zählt doppelt).' },
+  stormRing: { name: 'Sturmring', rarity: 1, gem: 'L', short: '×2 BLITZ', desc: '×2 Schaden, wenn ein Blitz auf der Gewinnlinie liegt.' },
+  fuseRing: { name: 'Zünderring', rarity: 1, gem: 'O', short: '×1.5/BOMBE', desc: '×1.5 Schaden pro Bombe auf der Gewinnlinie (stapelt).' },
+  mirrorRing: { name: 'Spiegelring', rarity: 1, gem: 'W', short: 'SPIEGEL ▶', desc: 'Löst den Ring direkt RECHTS davon schon vorher einmal aus.' },
+  gamblerRing: { name: 'Zockerring', rarity: 1, gem: 'P', short: '×3 / ×0.75', desc: '50%: ×3 Schaden, sonst ×0.75.' },
+  oddRing: { name: 'Ungerader Reif', rarity: 1, gem: 'b', short: '×2.5 UNGERADE', desc: '×2.5 Schaden, wenn die Würfelsumme ungerade ist.' },
+  hourglass: { name: 'Sanduhrring', rarity: 2, gem: 'Y', short: '×+.25/ZUG', desc: '×(1 + 0.25 pro Zug in diesem Kampf). Lange Kämpfe lohnen sich.' },
+  vampRing: { name: 'Vampirring', rarity: 2, gem: 'r', short: '×1.5 +1LP', desc: '×1.5 Schaden und heilt 1 LP pro Auslösung.' },
+  prismRing: { name: 'Prismenring', rarity: 2, gem: 'B', short: '×1.2/SYM', desc: '×1.2 pro verschiedenem Symbol auf der Gewinnlinie.' },
+  bountyRing: { name: 'Kopfgeldring', rarity: 2, gem: 'Y', short: 'WÄCHST/KILL', desc: 'Wächst dauerhaft um +×0.1 für jeden besiegten Gegner.', growing: true },
+  voidRing: { name: 'Leerenreif', rarity: 3, gem: 'K', short: '×LEERE', desc: '×(1 + 1.5 pro freiem Ringplatz). Weniger ist mehr.' },
+  kingRing: { name: 'Königsring', rarity: 3, gem: 'L', short: '×2/MYTH', desc: '×2 für jeden mythischen Ring auf der Leiste (inkl. sich selbst).' },
+  eternity: { name: 'Ewigkeitsreif', rarity: 3, gem: 'V', short: 'WÄCHST/BOSS', desc: 'Wächst dauerhaft um +×0.5 pro besiegtem Boss. Startet bei ×1.5.', growing: true },
   phoenix: { name: 'Phönixreif', rarity: 3, gem: 'O', short: 'WIEDERBELEB', desc: 'Würdest du sterben, lebst du mit 50% LP wieder auf. Der Ring verbrennt.' },
 };
 
@@ -60,6 +77,12 @@ export interface RingCtx {
   block: number;
   enemyPoison: number;
   enemyBleed: number;
+  enemyChill: number;
+  floor: number;
+  turn: number;
+  power: number;
+  rand: number; // 0..1, deterministic from the run RNG
+  ringSlots: number;
 }
 
 type Op = { add: number } | { mul: number } | null;
@@ -74,6 +97,7 @@ export interface RingResult {
   factor: number; // damage / base (1 if base was 0)
   triggers: RingTrigger[];
   selfDamage: number;
+  selfHeal: number;
 }
 
 const fmtX = (v: number) => (v >= 100 ? `×${Math.round(v)}` : `×${Math.round(v * 100) / 100}`);
@@ -116,7 +140,44 @@ function ringOp(r: RingInst, i: number, rings: RingInst[], ctx: RingCtx, hits: n
     case 'tinkerer':
     case 'collector':
     case 'infinity':
+    case 'bountyRing':
       return r.grow > 0 ? { mul: 1 + r.grow } : null;
+    case 'eternity':
+      return { mul: 1.5 + r.grow };
+    case 'frostBand':
+      return ctx.enemyChill > 0 ? { mul: 1.5 } : null;
+    case 'silverLoop':
+      return { add: 2 * ctx.floor };
+    case 'rubyBand':
+      return ctx.hpRatio >= 1 ? { mul: 1.4 } : null;
+    case 'starBand':
+      return ctx.power > 0 ? perHit(ctx.power) : null;
+    case 'stormRing':
+      return ctx.payline.includes('bolt') ? { mul: 2 } : null;
+    case 'fuseRing': {
+      const n = ctx.payline.filter((y) => y === 'bomb').length;
+      return n > 0 ? { mul: 1.5 ** n } : null;
+    }
+    case 'gamblerRing':
+      return ctx.rand < 0.5 ? { mul: 3 } : { mul: 0.75 };
+    case 'oddRing':
+      return ctx.diceSum % 2 === 1 ? { mul: 2.5 } : null;
+    case 'hourglass':
+      return ctx.turn > 0 ? { mul: 1 + 0.25 * ctx.turn } : null;
+    case 'vampRing':
+      return { mul: 1.5 };
+    case 'prismRing': {
+      const u = new Set(ctx.payline.filter((y) => y !== 'blank')).size;
+      return u > 1 ? { mul: 1.2 ** u } : null;
+    }
+    case 'voidRing': {
+      const free = Math.max(0, ctx.ringSlots - rings.length);
+      return free > 0 ? { mul: 1 + 1.5 * free } : null;
+    }
+    case 'kingRing': {
+      const n = rings.filter((x) => RINGS[x.key]?.rarity === 3).length;
+      return { mul: 2 ** n };
+    }
     case 'bloodPact':
       return { mul: 2.5 };
     case 'venomSignet':
@@ -149,6 +210,7 @@ export function applyRings(rings: RingInst[], ctx: RingCtx, base: number, hits: 
   const ops: Op[] = [];
   const triggers: RingTrigger[] = [];
   let selfDamage = 0;
+  let selfHeal = 0;
   const apply = (op: Op, index: number, prefix = '') => {
     if (!op) return;
     if ('add' in op) {
@@ -169,13 +231,21 @@ export function applyRings(rings: RingInst[], ctx: RingCtx, base: number, hits: 
       apply(prev, i, 'ECHO ');
       return;
     }
+    if (r.key === 'mirrorRing') {
+      const next = rings[i + 1];
+      const op = next && next.key !== 'echo' && next.key !== 'mirrorRing' ? ringOp(next, i + 1, rings, ctx, hits, base, cur) : null;
+      ops.push(op);
+      apply(op, i, 'SPIEGEL ');
+      return;
+    }
     const op = ringOp(r, i, rings, ctx, hits, base, cur);
     ops.push(op);
     if (r.key === 'bloodPact') selfDamage += 2;
+    if (r.key === 'vampRing') selfHeal += 1;
     apply(op, i);
   });
   const factor = base > 0 ? cur / base : 1;
-  return { damage: safe(Math.round(cur)), factor: safe(factor), triggers, selfDamage };
+  return { damage: safe(Math.round(cur)), factor: safe(factor), triggers, selfDamage, selfHeal };
 }
 
 export function ringSellValue(key: string) {

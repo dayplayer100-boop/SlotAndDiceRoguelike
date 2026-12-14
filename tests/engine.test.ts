@@ -294,12 +294,12 @@ import type { RingInst } from '../src/game/types';
 
 const rctx: RingCtx = {
   firstFire: false, hpRatio: 1, respins: 1, gold: 0, uniqueSyms: 6, payline: ['dagger', 'shield', 'coin'], diceSum: 5,
-  chains: [1, 1, 1], block: 0, enemyPoison: 0, enemyBleed: 0,
+  chains: [1, 1, 1], block: 0, enemyPoison: 0, enemyBleed: 0, enemyChill: 0, floor: 1, turn: 1, power: 0, rand: 0.9, ringSlots: 4,
 };
 const ring = (key: string, grow = 0): RingInst => ({ uid: key, key, grow });
 
 describe('rings', () => {
-  it('has 25 rings across all four rarities', () => {
+  it('has rings across all four rarities', () => {
     expect(Object.keys(RINGS).length).toBeGreaterThanOrEqual(18);
     expect(new Set(Object.values(RINGS).map((r) => r.rarity))).toEqual(new Set([0, 1, 2, 3]));
   });
@@ -375,5 +375,54 @@ describe('rings', () => {
     expect(s.events.some((e) => e.kind === 'ring' && e.ring === 0 && e.text === '×4!')).toBe(true);
     // 3 daggers, edge 3 → 4 hits × 5 = 20 base (50% pierce, no block) → ×4 alpha ×1.1 tinkerer = 88
     expect(10_000 - s.run!.combat!.enemy.hp).toBe(88);
+  });
+});
+
+import { ARCHETYPES as AR, BLIGHTS as BL, ENEMIES as EN, FACE_INFO as FI, RELICS as RE, SYMBOLS as SY } from '../src/game/data';
+import { SPRITES } from '../src/art/sprites';
+import { resolvePayline as rp } from '../src/game/engine';
+
+describe('content expansion', () => {
+  it('has the expanded content counts', () => {
+    expect(Object.keys(SY).length).toBeGreaterThanOrEqual(23);
+    expect(Object.keys(FI).length).toBeGreaterThanOrEqual(30);
+    expect(Object.keys(RE).length).toBeGreaterThanOrEqual(52);
+    expect(Object.keys(RINGS).length).toBeGreaterThanOrEqual(41);
+    expect(Object.keys(AR).length).toBe(14);
+    expect(Object.keys(BL).length).toBeGreaterThanOrEqual(17);
+    expect(EN.flatMap((a) => [...a.normal, ...a.elite, ...a.boss]).length).toBeGreaterThanOrEqual(32);
+  });
+  it('every referenced sprite exists', () => {
+    const base = (n: string) => n.split('@')[0];
+    const names = [
+      ...Object.keys(SY), ...Object.values(FI).map((f) => f.sprite), ...Object.values(RE).map((r) => r.sprite),
+      ...Object.values(AR).map((a) => a.sprite), ...EN.flatMap((a) => [...a.normal, ...a.elite, ...a.boss]).map((e) => e.sprite),
+    ];
+    for (const n of names) expect(SPRITES[base(n)], n).toBeDefined();
+  });
+  const ctx = { relics: [] as string[], edge: 0, power: 0, symLevels: {}, enemyMaxHp: 100, pmult: 1 };
+  it('new symbols resolve', () => {
+    const bomb = rp(['bomb', 'bomb', 'blank'], ctx);
+    expect(bomb.trueDmg).toBe(Math.round(6 * 2 * 1.25));
+    expect(bomb.selfDmg).toBe(2);
+    expect(rp(['bomb', 'bomb', 'blank'], { ...ctx, relics: ['blastShield'] }).selfDmg).toBe(0);
+    const bolt = rp(['bolt', 'bolt', 'bolt'], ctx);
+    expect(bolt.hits[0]).toMatchObject({ pierce: 1, count: 3 });
+    expect(rp(['star', 'star', 'star'], ctx).powerGain).toBe(4);
+    expect(rp(['ice', 'blank', 'ice'], ctx).chill).toBe(2);
+    expect(rp(['key', 'key', 'key'], ctx)).toMatchObject({ locks: 3, respins: 2 });
+    expect(rp(['vortex', 'vortex', 'blank'], ctx).statusMult).toBe(2);
+    expect(rp(['eye', 'blank', 'dagger'], ctx).edge).toBe(2);
+    expect(rp(['tiara', 'tiara', 'tiara'], ctx).gold).toBe(Math.round(5 * 3 * 1.75 * 2));
+    expect(rp(['bell', 'dagger', 'shield'], ctx).trueDmg).toBe(6);
+    const moon = rp(['moon', 'moon', 'blank'], ctx);
+    expect(moon.block).toBe(5);
+    expect(moon.heal).toBe(3);
+  });
+  it('new rings: void, king, mirror, gambler', () => {
+    expect(applyRings([ring('voidRing')], rctx, 10, 1).damage).toBe(55);
+    expect(applyRings([ring('kingRing'), ring('phoenix')], rctx, 10, 1).damage).toBe(40);
+    expect(applyRings([ring('mirrorRing'), ring('glass')], rctx, 10, 1).damage).toBe(90);
+    expect(applyRings([ring('gamblerRing')], { ...rctx, rand: 0.1 }, 10, 1).damage).toBe(30);
   });
 });

@@ -15,11 +15,13 @@ function build(name: string, tint: string | null) {
   const key = `${name}|${tint ?? ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const rows = SPRITES[name] ?? SPRITES.blank;
+  // 'name@tint' selects a recoloured variant (enemy/hero palettes)
+  const [base, nameTint] = name.split('@');
+  const rows = SPRITES[base] ?? SPRITES.blank;
   // 'ring:<band light><band dark>:<gem>' recolours the generic ring sprite
   const map: Record<string, string> = tint?.startsWith('ring:')
     ? { M: tint[5], N: tint[6], X: tint[8], Z: 'W' }
-    : tint ? TINTS[tint] ?? {} : {};
+    : { ...(nameTint ? TINTS[nameTint] ?? {} : {}), ...(tint ? TINTS[tint] ?? {} : {}) };
   const h = rows.length;
   const w = Math.max(...rows.map((r) => r.length));
   let rects = '';

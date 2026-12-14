@@ -75,7 +75,7 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
         <div className="flex gap-2">
           <button className="px-btn btn-dark flex-1" onClick={onHelp}>? ANLEITUNG</button>
           <button className="px-btn btn-dark relative flex-1" onClick={onSettings}>
-            ⚙ EINSTELLUNGEN
+            <span className="inline-flex items-center gap-1.5"><Sprite name="gear" size={12} /> EINSTELLUNGEN</span>
             {updateBadge && <span className="blink absolute -right-1 -top-2 bg-gold px-1 font-pixel text-[6px] text-ink">UPDATE</span>}
           </button>
         </div>
@@ -86,7 +86,7 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
           <span className="font-pixel text-[9px]">WÄHLE DEINEN HELDEN</span>
           <span className="flex items-center gap-1 font-pixel text-[10px] text-cyan"><Sprite name="shard" size={14} /> {m.shards}</span>
         </div>
-        <div className="grid grid-cols-4 gap-3">
+        <div className="flex gap-3 overflow-x-auto px-1 pt-1 pb-2">
           {ARCHETYPE_ORDER.map((id) => {
             const a = ARCHETYPES[id];
             const unlocked = m.unlockedArchetypes.includes(id);
@@ -95,7 +95,7 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
               <button
                 key={id}
                 onClick={() => (unlocked ? setArch(id) : m.shards >= a.cost && dispatch({ type: 'buyMeta', what: 'archetype', id }))}
-                className="flex flex-col items-center gap-1 bg-plum2 p-2 text-center"
+                className="flex w-[118px] shrink-0 flex-col items-center gap-1 bg-plum2 p-2 text-center"
                 style={{ boxShadow: `0 0 0 3px ${sel ? '#fee761' : '#140c1c'}` }}
               >
                 <span className={unlocked ? '' : 'opacity-30 grayscale'}><Sprite name={a.sprite} size={44} /></span>
@@ -627,7 +627,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
           <p><b className="text-gold">+ vs ×:</b> feste Werte addieren sich zuerst, dann greift ×MULTI: ×MULTI-Würfel, JUWEL-Ketten, GLÜCKS-7-Jackpots und Relikte multiplizieren sich. Danach feuern die RINGE von links nach rechts.</p>
         </div>
         <div className="space-y-2">
-          <p><b className="text-gold">ABSICHTEN:</b> die Blase über dem Gegner zeigt seinen nächsten Zug: Angriff, Block, Schwäche, Blockade (Nieten), Gift, Aufladen (×2), Heilung.</p>
+          <p><b className="text-gold">ABSICHTEN:</b> die Blase über dem Gegner zeigt seinen nächsten Zug: Angriff, Block, Schwäche, Blockade (Nieten), Gift, Aufladen (×2), Heilung, Diebstahl (Gold). FROST am Gegner senkt seinen Schaden um 10% je Stapel.</p>
           <p><b className="text-gold">KARTE:</b> nach jedem Kampf Schwarzmarkt oder Rast/Schmiede wählen, dann normaler Kampf oder riskante ELITE (mythischer Booster).</p>
           <p><b className="text-gold">ENDLOS:</b> Akt-3-Boss besiegen, dann auszahlen oder endlos weiter. Jede Schleife: LP ×2.2, Schaden ×1.35, +1 Fluch.</p>
           <p><b className="text-gold">PRESTIGE:</b> Splitter schalten Helden, Silber/Gold-Booster-Pools, Aufstiege und Vitalität frei. Alles speichert automatisch.</p>

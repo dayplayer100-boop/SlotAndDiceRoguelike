@@ -88,6 +88,12 @@ export interface PaylineResult {
   edge: number;
   edgeConsumed: number;
   mult: number; // total damage multiplier applied this fire
+  selfDmg: number;
+  powerGain: number;
+  chill: number;
+  locks: number;
+  statusMult: number;
+  moonBlock: number;
   popups: { text: string; tone: FxEvent['tone']; big: boolean }[];
 }
 
@@ -114,7 +120,10 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
   const out: PaylineResult = {
     chains, hits: [], trueDmg: 0, block: 0, gold: 0, poison: 0, bleed: 0, heal: 0, respins: 0, nudges: 0, bonusCapAdd: 0,
     crits: 0, maxChain: 0, edge: ctx.edge, edgeConsumed: 0, mult: 1, popups: [],
+    selfDmg: 0, powerGain: 0, chill: 0, locks: 0, statusMult: 1, moonBlock: 0,
   };
+  const uniqueOnLine = new Set(syms.filter((x) => x !== 'blank')).size;
+  let goldDouble = false;
   let chainMult = 1;
   const rawHits: { per: number; pierce: number; count: number }[] = [];
   let rawTrue = 0;
@@ -187,6 +196,55 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
         }
         break;
       }
+      case 'bomb':
+        rawTrue += amount('bomb', c, SYMBOL_BASE.bomb + (has('fuse') ? 3 : 0));
+        if (!has('blastShield')) out.selfDmg += c.n - c.wilds;
+        if (c.n >= 3 && has('supernova')) {
+          chainMult *= 3;
+          out.popups.push({ text: 'SUPERNOVA ×3!', tone: 'crit', big: true });
+        }
+        break;
+      case 'bolt': {
+        const per = Math.ceil((SYMBOL_BASE.bolt + (has('copperWire') ? 2 : 0)) * lvl('bolt') * (comboMult(c.n) + wildBonus * c.wilds));
+        rawHits.push({ per, pierce: 1, count: c.n + (has('stormRod') ? 2 : 0) });
+        out.popups.push({ text: `BLITZ ${c.n + (has('stormRod') ? 2 : 0)}×`, tone: 'crit', big: c.n >= 3 });
+        break;
+      }
+      case 'star':
+        out.powerGain += Math.round((c.n + (c.n >= 3 ? 1 : 0) + (has('starChart') ? 1 : 0)) * lvl('star'));
+        break;
+      case 'moon': {
+        const b = amount('moon', c, SYMBOL_BASE.moon);
+        out.block += b;
+        out.moonBlock += b;
+        out.heal += amount('moon', c, 1) * (has('nightcap') ? 2 : 1);
+        break;
+      }
+      case 'ice':
+        out.chill += Math.round(amount('ice', c, SYMBOL_BASE.ice) / comboMult(c.n)) + (has('frostCharm') ? 1 : 0);
+        break;
+      case 'key':
+        out.locks += c.n;
+        if (has('keyring')) out.nudges += c.n;
+        if (c.n >= 3) out.respins += 2;
+        break;
+      case 'vortex': {
+        const n = c.n + (has('maelstrom') ? 1 : 0);
+        const m = n >= 3 ? 3 : n === 2 ? 2 : 1.5;
+        out.statusMult *= m;
+        out.popups.push({ text: `STRUDEL ×${m}`, tone: 'poison', big: m >= 3 });
+        break;
+      }
+      case 'eye':
+        out.edge += Math.round(amount('eye', c, SYMBOL_BASE.eye) * (has('thirdEye') ? 2 : 1));
+        break;
+      case 'tiara':
+        out.gold += amount('tiara', c, SYMBOL_BASE.tiara) * (has('crownVault') ? 2 : 1);
+        if (c.n >= 3) goldDouble = true;
+        break;
+      case 'bell':
+        rawTrue += amount('bell', c, (has('bellRope') ? 4 : SYMBOL_BASE.bell) * uniqueOnLine);
+        break;
       case 'mult':
         out.gold += Math.round(3 * c.n * (comboMult(c.n) + 0.5 * c.n));
         out.popups.push({ text: 'JOKER-JACKPOT!', tone: 'gold', big: c.n >= 3 });
@@ -205,6 +263,8 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
     out.poison *= M;
     out.bleed *= M;
   }
+  if (goldDouble) out.gold *= 2;
+  out.moonBlock = safe(Math.round(out.moonBlock * (has('mirrorShield') ? M : 1)));
   out.block = safe(Math.round(out.block));
   out.gold = safe(Math.round(out.gold));
   out.poison = safe(Math.round(out.poison));
@@ -294,6 +354,7 @@ export function playerMult(run: Run, c: Combat): number {
 export function faceScore(fc: Face): number {
   const w: Partial<Record<Face['kind'], number>> = {
     xmult: 10, skull: 8, infuse: 7, wild: 6, power: 5, clover: 5, seven: 5, gem: 5, reroll: 4, nudge: 3, lock: 3, blank: -5,
+    bell: 6, eye: 5, vortex: 6, key: 4, bash: 5, bolt: 2, bomb: 1, ice: 3, star: 4,
   };
   return (w[fc.kind] ?? 0) + (fc.kind === 'xmult' ? fc.v / 10 : fc.v);
 }
@@ -610,13 +671,13 @@ function startCombat(x: Ctx, elite: boolean) {
   const def = x.pick(ENEMIES[act % 3][kind]);
   const mods = ascensionMods(run.ascension);
   const sc = endlessScaling(loop);
-  const hp = safe(Math.round(def.hp * (kind === 'boss' ? 1 : 1 + 0.06 * (pos - 1)) * mods.hpMul * sc.hp));
+  const hp = safe(Math.round(def.hp * (kind === 'boss' ? 1 : 1 + 0.06 * (pos - 1)) * mods.hpMul * sc.hp * (1 + 0.15 * blightStacks(run, 'giant'))));
   const plated = blightStacks(run, 'plated');
   const enemy: Enemy = {
     key: def.name, name: def.name, sprite: def.sprite, tint: def.tint ?? null, hp, maxHp: hp,
-    block: Math.round(hp * 0.12 * plated), poison: 0, bleed: 0, charged: false,
+    block: Math.round(hp * 0.12 * plated), poison: 0, bleed: 0, charged: blightStacks(run, 'swift') > 0, chill: 0,
     intents: def.intents.map((i) => ({ ...i })), intentIdx: 0, kind,
-    dmgMul: sc.dmg * (1 + 0.2 * blightStacks(run, 'enraged')), blockMul: sc.block,
+    dmgMul: sc.dmg * (1 + 0.2 * blightStacks(run, 'enraged')), blockMul: sc.block * (1 + 0.3 * blightStacks(run, 'armored')),
   };
   const strips = run.reels.map((r) => (mods.extraBlank ? [...r.strip, 'blank' as Sym] : [...r.strip]));
   for (let i = 0; i < blightStacks(run, 'jammer'); i++) {
@@ -626,7 +687,7 @@ function startCombat(x: Ctx, elite: boolean) {
   run.combat = {
     enemy, turn: 0, dice: [], strips, reels: strips.map(() => ({ pos: 0, locked: false, forced: null })),
     locks: 0, nudges: 0, respins: 0, fired: false, bonusFires: 0, bonusCap: 2, edge: x.has('sharpMind') ? 3 : 0, power: 0, turnMult: 1,
-    firesThisCombat: 0, nudgesUsed: 0, playerBlock: 0, playerPoison: 0, playerWeak: blightStacks(run, 'cursed'), rollKey: 0, spinKey: 0,
+    firesThisCombat: 0, nudgesUsed: 0, playerBlock: x.has('warChest') ? Math.min(50, Math.floor(run.gold * 0.2)) : 0, playerPoison: 2 * blightStacks(run, 'toxic'), playerWeak: blightStacks(run, 'cursed'), rollKey: 0, spinKey: 0,
     log: [`${def.name} erscheint!`],
   };
   run.screen = 'combat';
@@ -670,12 +731,12 @@ function startPlayerTurn(x: Ctx) {
     c.playerPoison--;
     if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Gift');
   }
-  c.locks = 1 + (x.has('clamp') ? 1 : 0);
-  c.nudges = 1 + (x.has('gear') ? 1 : 0);
-  c.respins = 1 + (x.has('secondWind') ? 1 : 0);
+  c.locks = Math.max(0, 1 + (x.has('clamp') ? 1 : 0) - blightStacks(run, 'sealed'));
+  c.nudges = Math.max(0, 1 + (x.has('gear') ? 1 : 0) - blightStacks(run, 'rusted'));
+  c.respins = Math.max(0, 1 + (x.has('secondWind') ? 1 : 0) + (x.has('chronos') ? 1 : 0) - blightStacks(run, 'hexed'));
   c.fired = false;
   c.bonusFires = 0;
-  c.bonusCap = 2 + (x.has('echo') ? 2 : 0);
+  c.bonusCap = 2 + (x.has('echo') ? 2 : 0) + (x.has('chronos') ? 1 : 0);
   c.turnMult = 1;
   rollDice(x, c);
   spinReels(x, c, true);
@@ -751,20 +812,20 @@ function useDie(x: Ctx, index: number) {
       break;
     case 'wild':
       c.respins++;
-      pop('+1 RESPIN', 'info');
+      pop('+1 NACHDREH', 'info');
       break;
     case 'clover':
       c.respins++;
       c.nudges++;
-      pop('+1 RESPIN +1 NUDGE', 'heal');
+      pop('+1 NACHDREH +1 STUPS', 'heal');
       break;
     case 'nudge':
       c.nudges++;
-      pop('+1 NUDGE', 'info');
+      pop('+1 STUPS', 'info');
       break;
     case 'lock':
       c.locks++;
-      pop('+1 LOCK', 'info');
+      pop('+1 HALTEN', 'info');
       break;
     case 'xmult':
       c.turnMult = safe(c.turnMult * (1 + v / 100));
@@ -776,8 +837,68 @@ function useDie(x: Ctx, index: number) {
       break;
     case 'reroll':
       rollDice(x, c, true, index);
-      pop('REROLL!', 'info');
+      pop('NEUWURF!', 'info');
       break;
+    case 'bomb': {
+      const dealt = dealToEnemy(x, safe(Math.round(v * pm)), 1);
+      pop(`BUMM -${fmt(dealt)}`, 'dmg', 'enemy');
+      if (!x.has('blastShield')) {
+        run.hp -= 1;
+        pop('-1 LP', 'hurt', 'player');
+        if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Eigene Explosion');
+      }
+      break;
+    }
+    case 'bolt': {
+      const dealt = dealToEnemy(x, safe(Math.round(v * pm)), 1, 2);
+      pop(`BLITZ -${fmt(dealt)}`, 'dmg', 'enemy');
+      break;
+    }
+    case 'star':
+      c.power += 1;
+      c.turnMult = safe(c.turnMult * (1 + v / 100));
+      pop(`+1 KRAFT · ZUG ${fmtMult(c.turnMult)}`, 'mult');
+      break;
+    case 'moon':
+      c.playerBlock += v;
+      heal(x, Math.ceil(v / 2));
+      pop(`+${v} BLK`, 'block', 'player');
+      break;
+    case 'ice':
+      c.enemy.chill = (c.enemy.chill ?? 0) + v;
+      pop(`+${v} FROST`, 'block', 'enemy');
+      break;
+    case 'key':
+      c.locks++;
+      c.respins++;
+      pop('+1 HALTEN +1 NACHDREH', 'info');
+      break;
+    case 'vortex':
+      c.enemy.poison = safe(Math.round(c.enemy.poison * 1.5));
+      c.enemy.bleed = safe(Math.round(c.enemy.bleed * 1.5));
+      pop('STRUDEL ×1.5', 'poison', 'enemy');
+      break;
+    case 'eye':
+      c.edge += v;
+      pop(`+${v} SCHÄRFE`, 'dmg', 'player');
+      break;
+    case 'tiara': {
+      const g = run.gold >= 100 ? v * 2 : v;
+      gainGold(x, g);
+      pop(`+${g} G`, 'gold', 'player');
+      break;
+    }
+    case 'bell': {
+      const uniq = new Set(c.reels.map((_, i) => visibleSym(c, i)).filter((y) => y !== 'blank')).size;
+      const dealt = dealToEnemy(x, safe(Math.round(v * uniq * pm)), 1);
+      pop(`DONG -${fmt(dealt)}`, 'dmg', 'enemy');
+      break;
+    }
+    case 'bash': {
+      const dealt = dealToEnemy(x, safe(Math.round(c.playerBlock * pm)), 0);
+      pop(`SCHILDSCHLAG -${fmt(dealt)}`, 'dmg', 'enemy');
+      break;
+    }
     case 'infuse': {
       const candidates = run.reels.map((r, i) => ({ r, i })).filter(({ r }) => r.strip.includes('blank') && r.strip.length > 3);
       if (candidates.length > 0) {
@@ -830,14 +951,19 @@ function fire(x: Ctx) {
     relics: run.relics, edge: c.edge, power: c.power, symLevels: run.symLevels, enemyMaxHp: c.enemy.maxHp, pmult: playerMult(run, c),
   });
   // statuses first so this fire's daggers already profit from fresh Bleed
-  c.enemy.poison = safe(c.enemy.poison + res.poison);
-  c.enemy.bleed = safe(c.enemy.bleed + res.bleed);
+  c.enemy.poison = safe(Math.round((c.enemy.poison + res.poison) * res.statusMult));
+  c.enemy.bleed = safe(Math.round((c.enemy.bleed + res.bleed) * res.statusMult));
+  if (res.chill > 0) {
+    c.enemy.chill = (c.enemy.chill ?? 0) + res.chill;
+    x.emit({ kind: 'popup', text: `+${res.chill} FROST`, tone: 'block', target: 'enemy' });
+  }
   const hits = res.hits.map((h) => ({ ...h, dmg: safe(h.dmg + c.enemy.bleed) }));
   // ---- ring rail: left-to-right on the damage pool of this fire
   const hitCount = hits.reduce((n, h) => n + h.count, 0) + (res.trueDmg > 0 ? 1 : 0);
   const base = safe(hits.reduce((n, h) => n + h.dmg * h.count, 0) + res.trueDmg);
   let trueDmg = res.trueDmg;
   let ringBonus = 0;
+  let rr0 = 0;
   let cascade = 0;
   if (run.rings.length > 0) {
     const uniq = new Set(run.reels.flatMap((r) => r.strip).filter((s2) => s2 !== 'blank')).size;
@@ -853,7 +979,14 @@ function fire(x: Ctx) {
       block: c.playerBlock + res.block,
       enemyPoison: c.enemy.poison,
       enemyBleed: c.enemy.bleed,
+      enemyChill: c.enemy.chill ?? 0,
+      floor: run.floor,
+      turn: c.turn,
+      power: c.power,
+      rand: x.rnd(),
+      ringSlots: run.ringSlots,
     }, base, hitCount);
+    if (rr.selfHeal > 0) heal(x, rr.selfHeal);
     rr.triggers.forEach((t, k) => x.emit({ kind: 'ring', ring: t.index, text: t.text, delay: k * 200 }));
     run.stats.ringsTriggered += rr.triggers.length;
     cascade = Math.min(8, rr.triggers.length) * 200;
@@ -863,6 +996,7 @@ function fire(x: Ctx) {
     } else {
       ringBonus = rr.damage;
     }
+    rr0 = rr.selfDamage;
     if (rr.selfDamage > 0) {
       run.hp -= rr.selfDamage;
       x.emit({ kind: 'popup', text: `-${rr.selfDamage} PAKT`, tone: 'hurt', target: 'player' });
@@ -877,6 +1011,17 @@ function fire(x: Ctx) {
   }
   if (trueDmg > 0) total = safe(total + dealToEnemy(x, trueDmg, 1));
   if (ringBonus > 0) total = safe(total + dealToEnemy(x, ringBonus, 0));
+  if (res.moonBlock > 0 && x.has('eclipse')) total = safe(total + dealToEnemy(x, res.moonBlock, 1));
+  const selfDmg = res.selfDmg + blightStacks(run, 'thorny');
+  if (selfDmg > 0) {
+    run.hp -= selfDmg;
+    x.emit({ kind: 'popup', text: `-${selfDmg} LP`, tone: 'hurt', target: 'player' });
+  }
+  if (res.powerGain > 0) {
+    c.power += res.powerGain;
+    x.emit({ kind: 'popup', text: `+${res.powerGain} KRAFT`, tone: 'dmg', target: 'player' });
+  }
+  if (res.locks > 0) c.locks += res.locks;
   c.edge = res.edge;
   if (res.edgeConsumed > 0 && x.has('midas')) gainGold(x, res.edgeConsumed);
   c.playerBlock = safe(c.playerBlock + res.block);
@@ -901,7 +1046,7 @@ function fire(x: Ctx) {
     if (x.has('ascendant')) run.permMult = safe(run.permMult * 1.05 ** res.crits);
     growRings(x, 'infinity', 0.25 * res.crits);
   }
-  if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Blutpakt');
+  if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', rr0 > 0 ? 'Blutpakt' : 'Eigene Explosion');
   c.log.unshift(`${syms.join(' ')} → ${fmt(total)} Schaden`);
   c.log.length = Math.min(c.log.length, 6);
   c.reels.forEach((r) => (r.forced = null));
@@ -930,7 +1075,9 @@ function checkEnemyDeath(x: Ctx): boolean {
     x.emit({ kind: 'popup', text: 'GLASKANONE ZERBROCHEN!', tone: 'hurt', target: 'center', big: true });
   }
   const freePack: PackKind = c.enemy.kind === 'boss' ? 'relic' : c.enemy.kind === 'elite' ? 'mythic' : x.rnd() < 0.5 ? 'dice' : 'reel';
-  run.reward = { gold: g, freePack };
+  run.reward = { gold: Math.round(g * Math.max(0.2, 1 - 0.2 * blightStacks(run, 'greedy'))), freePack };
+  growRings(x, 'bountyRing', 0.1);
+  if (c.enemy.kind === 'boss') growRings(x, 'eternity', 0.5);
   run.screen = 'reward';
   return true;
 }
@@ -954,15 +1101,24 @@ function endTurn(x: Ctx) {
     if (checkEnemyDeath(x)) return;
   }
   if (e.bleed > 0 && !x.has('hemorrhage')) e.bleed--;
+  const chill = e.chill ?? 0;
   e.block = 0;
   const regen = blightStacks(run, 'regen');
   if (regen > 0) e.hp = Math.min(e.maxHp, safe(e.hp + Math.round(e.maxHp * 0.03 * regen)));
   const intent = e.intents[e.intentIdx];
   const player = { hp: run.hp, block: c.playerBlock };
   const attack = (v: number, hits: number) => {
-    const per = intentDamage(e, v, run.ascension);
+    const per = Math.round(intentDamage(e, v, run.ascension) * Math.max(0.4, 1 - 0.1 * chill));
     e.charged = false;
+    const blockBefore = player.block;
     const total = applyHit(player, per, 0, hits);
+    const blocked = Math.min(blockBefore, per * hits);
+    if (blocked > 0 && x.has('thornMail')) {
+      const back = dealToEnemy(x, Math.round(blocked / 2), 1);
+      x.emit({ kind: 'popup', text: `DORNEN -${fmt(back)}`, tone: 'dmg', target: 'enemy' });
+    }
+    const vamp = blightStacks(run, 'vampiric');
+    if (vamp > 0 && total > 0) e.hp = Math.min(e.maxHp, safe(e.hp + Math.round(total * 0.25 * vamp)));
     x.emit({ kind: 'popup', text: total > 0 ? `-${fmt(total)}` : 'GEBLOCKT!', tone: 'hurt', target: 'player', big: total >= 12 });
     if (total > 0) x.emit({ kind: 'flash' });
     if (total >= 12) x.emit({ kind: 'shake', big: total >= 20 });
@@ -989,6 +1145,12 @@ function endTurn(x: Ctx) {
       x.emit({ kind: 'popup', text: `+${fmt(v)}`, tone: 'heal', target: 'enemy' });
       break;
     }
+    case 'steal': {
+      const v = Math.min(run.gold, Math.round(intent.v * Math.sqrt(e.dmgMul)));
+      run.gold -= v;
+      x.emit({ kind: 'popup', text: v > 0 ? `-${fmt(v)} G GESTOHLEN` : 'NICHTS ZU HOLEN', tone: 'gold', target: 'player' });
+      break;
+    }
     case 'debuff':
       if (intent.debuff === 'weak') c.playerWeak += intent.v;
       if (intent.debuff === 'poison') c.playerPoison += Math.round((intent.v + Math.floor(ascensionMods(run.ascension).dmgAdd / 2)) * Math.sqrt(e.dmgMul));
@@ -1000,6 +1162,8 @@ function endTurn(x: Ctx) {
   }
   run.hp = player.hp;
   c.playerBlock = player.block;
+  if (chill > 0 && !x.has('glacier')) e.chill = chill - 1;
+  if (checkEnemyDeath(x)) return;
   e.intentIdx = (e.intentIdx + 1) % e.intents.length;
   if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', e.name);
   startPlayerTurn(x);
@@ -1069,7 +1233,7 @@ const BASE_PRICES: Record<ShopItem['id'], number> = {
 
 function makeShop(x: Ctx): ShopItem[] {
   const run = x.run;
-  const m = (1 + 0.03 * Math.min(run.floor, 60)) * ascensionMods(run.ascension).priceMul;
+  const m = (1 + 0.03 * Math.min(run.floor, 60)) * ascensionMods(run.ascension).priceMul * (1 + 0.15 * blightStacks(run, 'inflation'));
   const ids: ShopItem['id'][] = ['dicePack', 'reelPack', 'relicPack', 'ringPack', 'upgradeDie', 'removeSymbol', 'heal'];
   if (run.dice.length < 4) ids.push('newDie');
   if (run.ringSlots < MAX_RING_SLOTS) ids.push('ringSlot');
