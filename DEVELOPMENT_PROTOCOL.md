@@ -194,6 +194,8 @@ Wachsende Ringe (Tüftler, Sammler, Unendlichkeit) speichern ihren Zuwachs im Ru
 - ⚙ EINSTELLUNGEN (Menü + Kopfzeile, Badge bei neuem Update): installierte Version, letzte Prüfung, „Nach Updates suchen“, Release-Notizen, Auto-Check an/aus, Ton an/aus. Speicher: `reelrogue.settings`.
 - Repository ist öffentlich → Releases ohne Login abrufbar. Kein Token in der APK (Sicherheit). Wäre das Repo privat, zeigt die App „Releases nicht erreichbar“.
 
+**In-App-Update (ab Build 8):** Natives Plugin `AppUpdaterPlugin.java` lädt die APK (nur von `github.com/dayplayer100-boop/SlotAndDiceRoguelike/releases/download/…`) in den App-Cache und öffnet per FileProvider den Android-Installer; Berechtigung `REQUEST_INSTALL_PACKAGES`, beim ersten Mal öffnet die App die Einstellung „Apps aus dieser Quelle zulassen“. JS-Seite: `src/system/updater.ts`, Knopf „JETZT AKTUALISIEREN“ im Update-Fenster und in den Einstellungen (Browser: weiterhin Download-Link). Voraussetzung: alle CI-APKs sind mit demselben Schlüssel signiert → `android/keystore/reelrogue-debug.jks` (Debug-Schlüssel, Passwort `android`, bewusst im Repo). Builds bis 7 hatten zufällige CI-Schlüssel → einmalig Build 7 deinstallieren und Build 8 installieren.
+
 ## 8c. Musik
 
 Prozedurale Chiptune-Engine (`src/game/music.ts`, WebAudio, keine Audiodateien): Lead (25%-Puls mit Vibrato/Echo), Bass (Dreieck), Arpeggio (12.5%-Puls), Drums (Kick, Snare, Hi-Hat aus Rauschen). Lookahead-Sequencer (25 ms Takt, 150 ms Vorlauf).
@@ -243,3 +245,4 @@ CI: Tests → Web-Build → `cap sync` → `assembleDebug` → Artefakt + Pre-Re
 11. Musik: 4 eigene Chiptune-Tracks mit Variationen, Trackwechsel nach Bildschirm, Musik-Einstellungen.
 12. Zurück-Taste „◀ ZURÜCK“ in jedem Fenster, „◀ MENÜ“ im Kopf, Android-Hardware-Zurück (`@capacitor/app`).
 13. Spec P1–P4: 14 Skills + 14 Ults mit HUD, Stufen + 48 Talente, Casino-Lizenz (33 Knoten) + Helden-Meisterschaft, Set-Boni, 12 Evolutionen, Bot-Sim; Save-Version 4 mit Migration. Fix: Start-Block (Kriegskasse/Festung) ging in Zug 1 verloren.
+14. In-App-Update: APK-Download + Installer direkt aus der App, fester Debug-Signaturschlüssel für alle Builds.

@@ -13,3 +13,5 @@ android/capacitor-cordova-android-plugins/build/
 .idea/
 *.log
 *.tsbuildinfo
+# Debug-Signaturschlüssel (bewusst öffentlich, Passwort "android"): nötig, damit In-App-Updates installierbar sind
+!android/keystore/reelrogue-debug.jks

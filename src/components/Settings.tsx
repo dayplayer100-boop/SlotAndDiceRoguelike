@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Modal, Title } from './common';
+import { canUpdateInApp, installUpdate } from '../system/updater';
 import { currentTrack } from '../game/music';
 import { APP_BUILD, openExternal, type Release, type Settings, type UpdateStatus } from '../system/update';
 
@@ -16,6 +18,37 @@ function ReleaseBox({ r }: { r: Release }) {
   );
 }
 
+/** „Jetzt aktualisieren“: in der Android-App direkt laden + installieren, sonst Download-Link öffnen. */
+function UpdateButton({ release }: { release: Release }) {
+  const [st, setSt] = useState<{ kind: 'idle' | 'loading' | 'permission' | 'started' | 'error'; pct?: number; msg?: string }>({ kind: 'idle' });
+  const url = release.apkUrl;
+  if (!canUpdateInApp() || !url) {
+    return <button className="px-btn glow flex-1" onClick={() => openExternal(url ?? release.pageUrl)}>HERUNTERLADEN</button>;
+  }
+  const go = async () => {
+    setSt({ kind: 'loading', pct: 0 });
+    try {
+      const r = await installUpdate(url, (pct) => setSt({ kind: 'loading', pct }));
+      setSt({ kind: r });
+    } catch (e) {
+      setSt({ kind: 'error', msg: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return (
+    <div className="flex flex-1 flex-col gap-1.5">
+      <button className="px-btn glow" disabled={st.kind === 'loading'} onClick={() => void go()}>
+        {st.kind === 'loading' ? `LADE… ${st.pct !== undefined && st.pct >= 0 ? `${st.pct}%` : ''}` : st.kind === 'started' ? 'INSTALLER OFFEN – ERNEUT?' : 'JETZT AKTUALISIEREN'}
+      </button>
+      {st.kind === 'loading' && st.pct !== undefined && st.pct >= 0 && (
+        <div className="h-[3px] bg-ink"><div className="h-full bg-cyan" style={{ width: `${st.pct}%` }} /></div>
+      )}
+      {st.kind === 'permission' && <span className="text-[10px] text-gold">Erlaube „Apps aus dieser Quelle“ für Reel Rogue, komm zurück und tippe erneut.</span>}
+      {st.kind === 'started' && <span className="text-[10px] text-white/60">Im Android-Fenster „Aktualisieren“ tippen. Dein Spielstand bleibt erhalten.</span>}
+      {st.kind === 'error' && <span className="text-[10px] text-blood">✗ {st.msg}</span>}
+    </div>
+  );
+}
+
 export function UpdateModal({ release, onLater }: { release: Release; onLater: () => void }) {
   return (
     <Modal onClose={onLater}>
@@ -25,7 +58,7 @@ export function UpdateModal({ release, onLater }: { release: Release; onLater: (
         <ReleaseBox r={release} />
         <div className="flex gap-2">
           <button className="px-btn btn-dark flex-1" onClick={onLater}>SPÄTER</button>
-          <button className="px-btn glow flex-1" onClick={() => openExternal(release.apkUrl ?? release.pageUrl)}>HERUNTERLADEN</button>
+          <UpdateButton release={release} />
         </div>
       </div>
     </Modal>
@@ -54,7 +87,7 @@ export function SettingsModal({ status, settings, muted, musicOn, musicVol, onCh
             <>
               <span className="font-pixel text-[9px] text-gold blink">NEUES UPDATE: BUILD {status.release.build}</span>
               <ReleaseBox r={status.release} />
-              <button className="px-btn glow" onClick={() => openExternal(status.release.apkUrl ?? status.release.pageUrl)}>HERUNTERLADEN</button>
+              <UpdateButton release={status.release} />
             </>
           )}
           {status.kind === 'current' && <span className="text-[#63c74d]">✓ Du hast die neueste Version.</span>}
