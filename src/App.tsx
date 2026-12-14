@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { Sprite } from './art/Sprite';
 import { ARCHETYPES, RELICS } from './game/data';
 import { deserialize, initialState, reduce, SAVE_KEY, serialize, stageName } from './game/engine';
@@ -108,6 +109,23 @@ export default function App() {
       window.removeEventListener('pointerdown', unlock);
       document.removeEventListener('visibilitychange', vis);
     };
+  }, []);
+
+  // Android-Zurücktaste: oberstes Fenster schließen, sonst Lauf → Menü, im Menü App minimieren
+  const backRef = useRef<() => void>(() => {});
+  backRef.current = () => {
+    if (relicInfo) return setRelicInfo(null);
+    if (showSettings) return setShowSettings(false);
+    if (updPrompt && upd.kind === 'new') return setUpdPrompt(false);
+    if (help) return setHelp(false);
+    if (bag) return setBag(false);
+    if (state.run?.pending && view === 'run') return dispatch({ type: 'cancelPending' });
+    if (view === 'run') return setView('menu');
+    void CapApp.minimizeApp().catch(() => {});
+  };
+  useEffect(() => {
+    const h = CapApp.addListener('backButton', () => backRef.current());
+    return () => { void h.then((x) => x.remove()).catch(() => {}); };
   }, []);
 
   // auto-save every action
@@ -230,7 +248,7 @@ export default function App() {
       >
         {inRun && !run.summary && (
           <header className="flex items-center gap-3 px-4 pt-2.5 pb-1.5">
-            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setView('menu')} aria-label="Menü">☰</button>
+            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setView('menu')} aria-label="Zurück zum Menü">◀ MENÜ</button>
             <Sprite name={ARCHETYPES[run.archetype].sprite} size={26} />
             <div className="w-44">
               <Bar value={run.hp} max={run.maxHp} color="#63c74d" label={`LP ${fmt(Math.max(0, run.hp))}/${fmt(run.maxHp)}`} />
