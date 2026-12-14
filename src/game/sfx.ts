@@ -2,6 +2,16 @@
 let ctx: AudioContext | null = null;
 let muted = typeof localStorage !== 'undefined' && localStorage.getItem('reelrogue.muted') === '1';
 
+/** Shared AudioContext (sound effects + music). */
+export function audioCtx(): AudioContext | null {
+  try {
+    ctx ??= new AudioContext();
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
 export function isMuted() {
   return muted;
 }
@@ -19,6 +29,7 @@ export function blip(freq: number, dur = 0.08, type: OscillatorType = 'square', 
   if (muted) return;
   try {
     ctx ??= new AudioContext();
+    if (ctx.state === 'suspended') void ctx.resume();
     const t0 = ctx.currentTime + delayMs / 1000;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();

@@ -4,6 +4,7 @@ import { ARCHETYPES, RELICS } from './game/data';
 import { deserialize, initialState, reduce, SAVE_KEY, serialize, stageName } from './game/engine';
 import { fmt, fmtMult } from './game/format';
 import { isMuted, setMuted, sfx } from './game/sfx';
+import { isMusicOn, musicVolume, playMusic, setAppVisible, setMusicOn, setMusicVolume, type TrackId } from './game/music';
 import type { FxEvent, GameState } from './game/types';
 import { Bar, Modal, RelicIcon } from './components/common';
 import { CombatView } from './components/Combat';
@@ -65,6 +66,9 @@ export default function App() {
   const [upd, setUpd] = useState<UpdateStatus>({ kind: 'idle' });
   const [updPrompt, setUpdPrompt] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [musicOn, setMusicOnState] = useState(isMusicOn());
+  const [musicVol, setMusicVolState] = useState(musicVolume());
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const setSettings = (s: Settings) => { saveSettings(s); setSettingsState(s); };
   const runCheck = async (prompt: boolean) => {
     setUpd({ kind: 'checking' });
@@ -83,6 +87,27 @@ export default function App() {
     }
     if (APP_BUILD > 0 && s.lastRunBuild !== APP_BUILD) saveSettings({ ...s, lastRunBuild: APP_BUILD });
     if (s.autoCheck && APP_BUILD > 0) void runCheck(true);
+  }, []);
+
+  // Musik: Track nach Bildschirm wählen (startet erst nach der ersten Berührung – Autoplay-Regeln)
+  const track: TrackId = (() => {
+    const r = state.run;
+    if (view === 'menu' || !r || r.summary) return 'menu';
+    if (r.screen === 'combat' && r.combat) return r.combat.enemy.kind === 'normal' ? 'battle' : 'boss';
+    return 'lounge';
+  })();
+  useEffect(() => {
+    if (audioUnlocked) playMusic(track);
+  }, [track, audioUnlocked, musicOn]);
+  useEffect(() => {
+    const unlock = () => setAudioUnlocked(true);
+    window.addEventListener('pointerdown', unlock, { once: true });
+    const vis = () => setAppVisible(!document.hidden);
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      document.removeEventListener('visibilitychange', vis);
+    };
   }, []);
 
   // auto-save every action
@@ -258,6 +283,9 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           status={upd} settings={settings} muted={muted}
+          musicOn={musicOn} musicVol={musicVol}
+          onToggleMusic={() => { setMusicOn(!musicOn); setMusicOnState(!musicOn); }}
+          onMusicVol={(v) => { setMusicVolume(v); setMusicVolState(v); }}
           onCheck={() => void runCheck(false)}
           onToggleAuto={() => setSettings({ ...settings, autoCheck: !settings.autoCheck })}
           onToggleMute={() => { setMuted(!muted); setMutedState(!muted); }}

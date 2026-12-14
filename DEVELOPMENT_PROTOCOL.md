@@ -8,7 +8,7 @@ Stack: React 19, Vite 8, Tailwind CSS 4, TypeScript 5.9 (strict), Vitest 5, Capa
 ## 1. Status
 
 - Web-Build: ✅ `npm run build` sauber (tsc strict + vite).
-- Unit-Tests: ✅ 40/40 (`npm test`): Formeln, Ketten, große Zahlen, Endlos-Skalierung, Ringe, kompletter Bot-Lauf, Speicherstand-Migration.
+- Unit-Tests: ✅ 42/42 (`npm test`): Formeln, Ketten, große Zahlen, Endlos-Skalierung, Ringe, kompletter Bot-Lauf, Speicherstand-Migration.
 - Browser-Test: ✅ Playwright im Querformat 915×412 und 740×360: Menü, Kampf, Ring-Kaskade, Laden, Pack-Öffnung, Weggabelung, Pfad, Schmiede, Boss — 0 Konsolenfehler.
 - Android-Projekt: ✅ `cap add android`, `sensorLandscape`, Immersive-Fullscreen, compile/targetSdk 37, minSdk 26, JDK 21.
 - Lokaler APK-Build: ❌ im Container nicht möglich (kein Android SDK, `dl.google.com` per Netzwerkrichtlinie gesperrt) → APK kommt aus GitHub Actions.
@@ -194,6 +194,14 @@ Wachsende Ringe (Tüftler, Sammler, Unendlichkeit) speichern ihren Zuwachs im Ru
 - ⚙ EINSTELLUNGEN (Menü + Kopfzeile, Badge bei neuem Update): installierte Version, letzte Prüfung, „Nach Updates suchen“, Release-Notizen, Auto-Check an/aus, Ton an/aus. Speicher: `reelrogue.settings`.
 - Repository ist öffentlich → Releases ohne Login abrufbar. Kein Token in der APK (Sicherheit). Wäre das Repo privat, zeigt die App „Releases nicht erreichbar“.
 
+## 8c. Musik
+
+Prozedurale Chiptune-Engine (`src/game/music.ts`, WebAudio, keine Audiodateien): Lead (25%-Puls mit Vibrato/Echo), Bass (Dreieck), Arpeggio (12.5%-Puls), Drums (Kick, Snare, Hi-Hat aus Rauschen). Lookahead-Sequencer (25 ms Takt, 150 ms Vorlauf).
+Vier eigene Tracks mit Teilen A/B/C und Arrangement von ~1–1,5 Min.; jeder zweite Durchlauf variiert (Echo-Stimme eine Oktave tiefer, Arpeggio-Richtung/Oktave), Drum-Fills am Teilende → ~2–3 Min. bis zur exakten Wiederholung.
+- „Neonwalzen“ (Menü, 112 BPM, a-Moll) · „Dolchhagel“ (Kampf, 138 BPM, e-Moll) · „Die Bank gewinnt immer“ (Boss/Elite, 150 BPM, d-Moll) · „Hinterzimmer“ (Laden/Schmiede/Karte, 96 BPM, Swing-Lounge).
+- Automatischer Trackwechsel mit Ausblenden; Start nach erster Berührung (Autoplay-Regeln); Pause, wenn die App im Hintergrund ist.
+- Einstellungen: Musik an/aus, Lautstärke Leise/Mittel/Laut, Anzeige des laufenden Tracks; Soundeffekte getrennt schaltbar.
+
 ## 9. Balancing & große Zahlen
 
 - Bot-Simulation (60 Seeds je Held, einfacher Bot ohne Stups/Halte-Taktik): Ø Ebene Schurke 6.5, Assassine 7.2, Zocker 5.4, Alchemist 11.2; keine Hänger (<1 s pro 60 Läufe).
@@ -220,3 +228,4 @@ CI: Tests → Web-Build → `cap sync` → `assembleDebug` → Artefakt + Pre-Re
 8. Komplette deutsche Lokalisierung (UI, Inhalte, Popups, Hilfe, Protokoll); Kampf-Layout für 360 px Höhe angepasst.
 9. In-App-Update-Hinweis + Einstellungen-Screen; Build-Nummer in Web-App und APK-Version; Release-Notizen aus Commit-Nachricht.
 10. Inhalts-Erweiterung: +10 Symbole (Bombe, Blitz, Stern, Mond, Eis, Schlüssel, Strudel, Auge, Tiara, Glocke), +11 Würfelseiten, +18 Relikte, +16 Ringe, +16 Gegner (inkl. Diebstahl-Absicht, Frost), +11 Flüche, +10 Helden (Farbvarianten-Sprites `name@tint`), Helden-Auswahl scrollbar, Zahnrad-Sprite.
+11. Musik: 4 eigene Chiptune-Tracks mit Variationen, Trackwechsel nach Bildschirm, Musik-Einstellungen.

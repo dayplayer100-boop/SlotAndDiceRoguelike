@@ -17,3 +17,27 @@ describe('update check', () => {
     expect(compare(null, 3).kind).toBe('current');
   });
 });
+
+import { chordTones, noteToMidi, parseBar, TRACKS } from '../src/game/music';
+
+describe('music', () => {
+  it('has 4 tracks whose sections, chords and lead bars all parse', () => {
+    expect(Object.keys(TRACKS)).toHaveLength(4);
+    for (const tr of Object.values(TRACKS)) {
+      for (const p of tr.arrangement) expect(tr.sections[p.s], `${tr.title}:${p.s}`).toBeDefined();
+      for (const sec of Object.values(tr.sections)) {
+        expect(sec.lead.length).toBe(sec.chords.length);
+        sec.chords.forEach((c) => expect(() => chordTones(c)).not.toThrow());
+        sec.lead.forEach((b) => expect(() => parseBar(b)).not.toThrow());
+      }
+      for (const pat of [tr.kick, tr.snare, tr.hat]) expect(pat).toHaveLength(16);
+    }
+  });
+  it('parses notes and held lengths', () => {
+    expect(noteToMidi('A4')).toBe(69);
+    expect(noteToMidi('C#6')).toBe(85);
+    expect(parseBar('E5 - - A5 . . G5 -')).toEqual([
+      { step: 0, len: 6, midi: 76 }, { step: 6, len: 2, midi: 81 }, { step: 12, len: 4, midi: 79 },
+    ]);
+  });
+});

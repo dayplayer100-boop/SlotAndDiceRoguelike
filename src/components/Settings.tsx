@@ -1,4 +1,5 @@
 import { Modal, Title } from './common';
+import { currentTrack } from '../game/music';
 import { APP_BUILD, openExternal, type Release, type Settings, type UpdateStatus } from '../system/update';
 
 function fmtDate(iso: string) {
@@ -31,10 +32,13 @@ export function UpdateModal({ release, onLater }: { release: Release; onLater: (
   );
 }
 
-export function SettingsModal({ status, settings, muted, onCheck, onToggleAuto, onToggleMute, onClose }: {
-  status: UpdateStatus; settings: Settings; muted: boolean;
-  onCheck: () => void; onToggleAuto: () => void; onToggleMute: () => void; onClose: () => void;
+const VOLS: [string, number][] = [['LEISE', 0.25], ['MITTEL', 0.5], ['LAUT', 0.85]];
+
+export function SettingsModal({ status, settings, muted, musicOn, musicVol, onCheck, onToggleAuto, onToggleMute, onToggleMusic, onMusicVol, onClose }: {
+  status: UpdateStatus; settings: Settings; muted: boolean; musicOn: boolean; musicVol: number;
+  onCheck: () => void; onToggleAuto: () => void; onToggleMute: () => void; onToggleMusic: () => void; onMusicVol: (v: number) => void; onClose: () => void;
 }) {
+  const playing = currentTrack();
   return (
     <Modal onClose={onClose} wide>
       <Title className="mb-3 text-[13px]">EINSTELLUNGEN</Title>
@@ -60,7 +64,14 @@ export function SettingsModal({ status, settings, muted, onCheck, onToggleAuto, 
         <div className="flex flex-col gap-2">
           <span className="font-pixel text-[9px] text-cyan">OPTIONEN</span>
           <button className="px-btn btn-dark" onClick={onToggleAuto}>AUTO-UPDATE-CHECK: {settings.autoCheck ? 'AN' : 'AUS'}</button>
-          <button className="px-btn btn-dark" onClick={onToggleMute}>TON: {muted ? 'AUS' : 'AN'}</button>
+          <button className="px-btn btn-dark" onClick={onToggleMute}>SOUNDEFFEKTE: {muted ? 'AUS' : 'AN'}</button>
+          <button className="px-btn btn-dark" onClick={onToggleMusic}>MUSIK: {musicOn ? 'AN' : 'AUS'}</button>
+          <div className="flex gap-1.5">
+            {VOLS.map(([label, v]) => (
+              <button key={label} className={`px-btn flex-1 px-1 text-[8px] ${Math.abs(musicVol - v) < 0.01 ? 'btn-violet' : 'btn-dark'}`} disabled={!musicOn} onClick={() => onMusicVol(v)}>{label}</button>
+            ))}
+          </div>
+          {musicOn && playing && <span className="text-[10px] text-white/55">♪ Läuft: „{playing}“</span>}
           <span className="text-[10px] text-white/45">Beim Start wird automatisch nach neuen Versionen gesucht und eine Nachricht angezeigt.</span>
         </div>
       </div>
