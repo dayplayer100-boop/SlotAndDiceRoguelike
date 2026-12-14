@@ -57,6 +57,7 @@ export interface Enemy {
   bleed: number;
   charged: boolean;
   chill?: number;
+  frozen?: number; // Absoluter Nullpunkt: setzt so viele Gegnerzüge aus
   intents: Intent[];
   intentIdx: number;
   kind: 'normal' | 'elite' | 'boss';
@@ -87,6 +88,16 @@ export interface Combat {
   rollKey: number;
   spinKey: number;
   log: string[];
+  skillCd: number;
+  ultCharge: number;
+  ultUsedThisTurn: boolean;
+  /** Skill/Ult wartet auf ein Ziel: Würfel, Walze, Symbol der Walze `targetReel`, oder Vorsehung (alle Walzen nacheinander). */
+  pendingTarget?: 'reel' | 'die' | 'symbol' | 'providence';
+  targetReel?: number;
+  tb: Record<string, number>; // Zug-Buffs (werden zu Zugbeginn geleert)
+  cb: Record<string, number>; // Kampf-Zähler
+  foresight?: number[][]; // vorab gewürfelte Walzenpositionen (Dritter Blick)
+  lastDie?: Face | null;
 }
 
 export type ArchetypeId =
@@ -131,7 +142,7 @@ export type Pending =
   | { kind: 'ringReplace'; ring: string; fromPack: boolean };
 
 export interface ShopItem {
-  id: 'dicePack' | 'reelPack' | 'relicPack' | 'ringPack' | 'upgradeDie' | 'removeSymbol' | 'heal' | 'newDie' | 'ringSlot' | 'pedestal1' | 'pedestal2';
+  id: 'dicePack' | 'reelPack' | 'relicPack' | 'ringPack' | 'upgradeDie' | 'removeSymbol' | 'heal' | 'newDie' | 'ringSlot' | 'pedestal1' | 'pedestal2' | 'cleanse';
   price: number;
   sold: boolean;
   ring?: string;
@@ -167,6 +178,15 @@ export interface Run {
   stats: RunStats;
   idSeq: number;
   summary: RunSummary | null;
+  lv: number;
+  xp: number;
+  xpToNext: number;
+  talents: Record<string, number>;
+  evolutions: string[];
+  flags: Record<string, boolean>;
+  counters: Record<string, number>; // Evolutions-/Talent-Zähler über den Lauf
+  levelUp: { options: string[]; queue: number } | null;
+  ultBank: number; // Ult-Ladung, die in den nächsten Kampf mitgenommen wird
 }
 
 export interface RunSummary {
@@ -180,6 +200,7 @@ export interface RunSummary {
   ascension: number;
   killedBy: string | null;
   endless: boolean;
+  masteryXp?: number;
 }
 
 export interface Meta {
@@ -193,6 +214,8 @@ export interface Meta {
   bestFloor: number;
   bestCombo: number;
   prestiges: number;
+  unlockedNodes: string[];
+  heroMastery: Record<string, { xp: number; lv: number; loadout: 0 | 1 }>;
 }
 
 export interface FxEvent {

@@ -9,6 +9,7 @@ import { isMusicOn, musicVolume, playMusic, setAppVisible, setMusicOn, setMusicV
 import type { FxEvent, GameState } from './game/types';
 import { Bar, Modal, RelicIcon } from './components/common';
 import { CombatView } from './components/Combat';
+import { LevelUpModal, LicenseModal } from './components/Progression';
 import { SettingsModal, UpdateModal } from './components/Settings';
 import { APP_BUILD, checkForUpdate, loadSettings, saveSettings, type Settings, type UpdateStatus } from './system/update';
 import {
@@ -52,6 +53,7 @@ export default function App() {
   const [state, dispatch] = useReducer(reduce, undefined, load);
   const [view, setView] = useState<'menu' | 'run'>(() => (state.run && !state.run.summary ? 'run' : 'menu'));
   const [help, setHelp] = useState(false);
+  const [license, setLicense] = useState(false);
   const [bag, setBag] = useState(false);
   const [relicInfo, setRelicInfo] = useState<string | null>(null);
   const [shake, setShake] = useState<'' | 'shake' | 'shake-big'>('');
@@ -118,8 +120,10 @@ export default function App() {
     if (showSettings) return setShowSettings(false);
     if (updPrompt && upd.kind === 'new') return setUpdPrompt(false);
     if (help) return setHelp(false);
+    if (license) return setLicense(false);
     if (bag) return setBag(false);
     if (state.run?.pending && view === 'run') return dispatch({ type: 'cancelPending' });
+    if (state.run?.combat?.pendingTarget && view === 'run') return dispatch({ type: 'targetSkill', index: -1 });
     if (view === 'run') return setView('menu');
     void CapApp.minimizeApp().catch(() => {});
   };
@@ -206,11 +210,11 @@ export default function App() {
 
   let body;
   if (!inRun) {
-    body = <MenuView state={state} dispatch={dispatch} onHelp={() => setHelp(true)} onSettings={() => setShowSettings(true)} updateBadge={upd.kind === 'new'} onContinue={() => setView('run')} />;
+    body = <MenuView state={state} dispatch={dispatch} onHelp={() => setHelp(true)} onLicense={() => setLicense(true)} onSettings={() => setShowSettings(true)} updateBadge={upd.kind === 'new'} onContinue={() => setView('run')} />;
   } else {
     switch (run.screen) {
       case 'combat':
-        body = <CombatView run={run} dispatch={dispatch} hitKey={hitKey} ringFx={ringFx} />;
+        body = <CombatView run={run} meta={state.meta} dispatch={dispatch} hitKey={hitKey} ringFx={ringFx} />;
         break;
       case 'reward':
         body = <RewardView run={run} dispatch={dispatch} />;
@@ -219,16 +223,16 @@ export default function App() {
         body = <CrossroadsView run={run} dispatch={dispatch} />;
         break;
       case 'shop':
-        body = <ShopView run={run} dispatch={dispatch} />;
+        body = <ShopView run={run} meta={state.meta} dispatch={dispatch} />;
         break;
       case 'forge':
-        body = <ForgeView run={run} dispatch={dispatch} />;
+        body = <ForgeView run={run} meta={state.meta} dispatch={dispatch} />;
         break;
       case 'path':
         body = <PathView run={run} dispatch={dispatch} />;
         break;
       case 'pack':
-        body = <PackView run={run} dispatch={dispatch} />;
+        body = <PackView run={run} meta={state.meta} dispatch={dispatch} />;
         break;
       case 'bossCleared':
         body = <BossClearedView run={run} dispatch={dispatch} />;
@@ -298,6 +302,8 @@ export default function App() {
         {flash > 0 && <div key={flash} className="hurt-flash pointer-events-none absolute inset-0 z-20 bg-blood" />}
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
+      {license && <LicenseModal meta={state.meta} dispatch={dispatch} onClose={() => setLicense(false)} />}
+      {view === 'run' && run?.levelUp && !run.summary && <LevelUpModal run={run} dispatch={dispatch} />}
       {showSettings && (
         <SettingsModal
           status={upd} settings={settings} muted={muted}
@@ -314,7 +320,7 @@ export default function App() {
         <UpdateModal release={upd.release} onLater={() => { setSettings({ ...loadSettings(), dismissedBuild: upd.release.build }); setUpdPrompt(false); }} />
       )}
       {toast && <div className="card-in fixed left-1/2 top-3 z-[60] -translate-x-1/2 bg-[#3e8948] px-4 py-2 font-pixel text-[9px] text-white" style={{ boxShadow: '0 0 0 3px #140c1c' }}>{toast}</div>}
-      {bag && run && <BagModal run={run} dispatch={dispatch} onClose={() => setBag(false)} />}
+      {bag && run && <BagModal run={run} meta={state.meta} dispatch={dispatch} onClose={() => setBag(false)} />}
       {relicInfo && (
         <Modal onClose={() => setRelicInfo(null)}>
           <div className="flex flex-col items-center gap-2 text-center">

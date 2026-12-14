@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sprite } from '../art/Sprite';
 import { ARCHETYPES, FACE_INFO, SYMBOLS } from '../game/data';
-import { ascensionMods, intentDamage, playerMult, symAt, visibleSym, type Action } from '../game/engine';
+import { ascensionMods, canNudge2, hasNode, intentDamage, playerMult, symAt, visibleSym, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
-import type { Combat as CombatT, Enemy, Intent, Run, Sym } from '../game/types';
+import type { Combat as CombatT, Enemy, Intent, Meta, Run, Sym } from '../game/types';
+import { SkillHud, TargetPicker } from './Progression';
 import { Bar, FaceTile, faceText, useAnimating } from './common';
 import { RingRail } from './Rings';
 import { sfx } from '../game/sfx';
@@ -139,7 +140,7 @@ function Chip({ sprite, text, color }: { sprite: string; text: string; color: st
   );
 }
 
-export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispatch: (a: Action) => void; hitKey: number; ringFx: FxEvent[] }) {
+export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; meta: Meta; dispatch: (a: Action) => void; hitKey: number; ringFx: FxEvent[] }) {
   const c = run.combat!;
   const e = c.enemy;
   const [selDie, setSelDie] = useState<number | null>(null);
@@ -170,6 +171,10 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
   }, [c.rollKey]);
 
   const tapReel = (i: number) => {
+    if (c.pendingTarget === 'reel') {
+      dispatch({ type: 'targetSkill', index: i });
+      return;
+    }
     if (selDie !== null && slotSym && !c.fired) {
       dispatch({ type: 'slotDie', index: selDie, reel: i });
       setSelDie(null);
@@ -179,13 +184,17 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
     setSelReel(selReel === i ? null : i);
   };
   const reel = selReel !== null ? c.reels[selReel] : null;
+  const nudge2 = canNudge2(meta, run);
+  const freeSpin = (run.talents.freeSpin ?? 0) > 0 && !c.cb.freeSpin;
+  const toll = (run.talents.bloodToll ?? 0) > 0 && run.hp > 3;
+  const canRespin = !c.fired && (c.respins > 0 || freeSpin || toll);
 
   return (
     <div className="grid h-full grid-cols-[minmax(170px,1fr)_minmax(280px,1.7fr)_minmax(170px,1fr)] gap-4 px-4 pb-3 pt-2">
       {/* ---------------- LEFT: player & dice tray */}
       <section className="px-panel flex min-h-0 flex-col gap-2 p-2.5">
         <div className="flex items-center gap-2">
-          <Sprite name={ARCHETYPES[run.archetype].sprite} size={44} />
+          <Sprite name={ARCHETYPES[run.archetype].sprite} tint={(meta.heroMastery[run.archetype]?.lv ?? 1) >= 5 ? 'gold' : null} size={44} />
           <div className="min-w-0 flex-1">
             <div className="font-pixel text-[8px] text-gold">{ARCHETYPES[run.archetype].name.toUpperCase()}</div>
             <div className="mt-1 flex flex-wrap gap-1">
@@ -195,20 +204,29 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
             </div>
           </div>
         </div>
+        <SkillHud run={run} meta={meta} dispatch={dispatch} />
         <div className="grid grid-cols-3 gap-1 font-pixel text-[7px]">
           <span className="bg-ink px-1 py-1 text-center text-blood" title="Schärfe: je 2 = +1 Hageltreffer">SCHÄRFE {c.edge}</span>
           <span className="bg-ink px-1 py-1 text-center text-[#f77622]" title="Kraft: fester Schaden pro Dolchtreffer">KRAFT {c.power}</span>
           <span className="bg-ink px-1 py-1 text-center text-violet" title="Schadensmultiplikator diesen Zug">{fmtMult(pm)}</span>
         </div>
-        <div className="font-pixel text-[7px] text-white/50">WÜRFELSCHALE</div>
         <div className="grid grid-cols-2 place-items-center gap-3 py-1">
           {c.dice.map((d, i) => (
             <DieView key={i} idx={i} face={d.face} rollKey={c.rollKey} used={d.used} selected={selDie === i}
-              onTap={() => { setSelReel(null); setSelDie(selDie === i ? null : i); }} />
+              onTap={() => {
+                if (c.pendingTarget === 'die') return dispatch({ type: 'targetSkill', index: i });
+                setSelReel(null);
+                setSelDie(selDie === i ? null : i);
+              }} />
           ))}
         </div>
         <div className="mt-auto min-h-[40px] text-[10px] leading-tight text-white/80">
-          {die && !die.used ? (
+          {c.pendingTarget === 'die' || c.pendingTarget === 'reel' ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="blink font-pixel text-[7px] text-cyan">ZIEL: {c.pendingTarget === 'die' ? 'WÜRFEL' : 'WALZE'} ANTIPPEN</span>
+              <button className="px-btn btn-dark" onClick={() => dispatch({ type: 'targetSkill', index: -1 })}>ABBRECHEN</button>
+            </div>
+          ) : die && !die.used ? (
             <div className="flex flex-col gap-1.5">
               <span>{FACE_INFO[die.face.kind].desc}</span>
               <button className="px-btn" onClick={() => { dispatch({ type: 'useDie', index: selDie! }); setSelDie(null); }}>
@@ -239,6 +257,16 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
               <ReelView key={i} c={c} i={i} h={reelH} selected={selReel === i} slotTarget={!!slotSym && !c.fired} onTap={() => tapReel(i)} />
             ))}
           </div>
+          {c.foresight && c.foresight.length > 0 && (
+            <div className="mt-1.5 flex items-center gap-2 font-pixel text-[6px] text-cyan">
+              <span>VORSCHAU</span>
+              {c.foresight.map((pos, k) => (
+                <span key={k} className="flex gap-0.5 bg-ink px-1 py-0.5">
+                  {k + 1}.{pos.map((p0, i) => <Sprite key={i} name={c.strips[i][p0 % c.strips[i].length]} size={12} />)}
+                </span>
+              ))}
+            </div>
+          )}
           {c.bonusFires > 0 && !c.fired && (
             <div className="blink absolute -top-3 left-1/2 -translate-x-1/2 bg-violet px-2 py-1 font-pixel text-[8px] text-white">BONUSDREH!</div>
           )}
@@ -246,9 +274,14 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
         <div className="flex min-h-[36px] items-center gap-2">
           {reel && !c.fired ? (
             <>
+              {nudge2 && <button className="px-btn btn-dark px-2" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: -2 })}>▲▲</button>}
               <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: -1 })}>▲ STUPS</button>
               <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: 1 })}>▼ STUPS</button>
+              {nudge2 && <button className="px-btn btn-dark px-2" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: 2 })}>▼▼</button>}
               <button className="px-btn btn-dark flex-1" disabled={!reel.locked && c.locks <= 0} onClick={() => dispatch({ type: 'toggleLock', reel: selReel! })}>{reel.locked ? 'LÖSEN' : 'HALTEN'}</button>
+              {hasNode(meta, 'M7') && selReel! < c.reels.length - 1 && !c.tb.swapped && (
+                <button className="px-btn btn-dark px-2" onClick={() => { dispatch({ type: 'swapReels', reel: selReel! }); setSelReel(null); }} title="Mit rechter Walze tauschen">⇄</button>
+              )}
             </>
           ) : (
             <span className="w-full text-center text-[10px] text-white/45">
@@ -257,7 +290,9 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
           )}
         </div>
         <div className="mt-auto flex gap-3">
-          <button className="px-btn btn-dark w-32" disabled={c.fired || c.respins <= 0} onClick={() => dispatch({ type: 'respin' })}>NACHDREHEN</button>
+          <button className="px-btn btn-dark w-32" disabled={!canRespin} onClick={() => dispatch({ type: 'respin' })}>
+            {c.respins <= 0 && !freeSpin && toll ? 'DREHEN −3LP' : freeSpin ? 'GRATIS-DREH' : 'NACHDREHEN'}
+          </button>
           {c.fired ? (
             <button className="px-btn btn-red flex-1 text-[12px]" onClick={() => dispatch({ type: 'endTurn' })}>ZUG ENDE ▶</button>
           ) : (
@@ -292,8 +327,10 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
           {e.bleed > 0 && <Chip sprite="bleed" text={fmt(e.bleed)} color="#ff6b97" />}
           {(e.chill ?? 0) > 0 && <Chip sprite="ice" text={`${e.chill}`} color="#2ce8f5" />}
           {e.charged && <Chip sprite="xmult" text="x2" color="#f77622" />}
+          {(e.frozen ?? 0) > 0 && <Chip sprite="ice" text="EINGEFROREN" color="#ffffff" />}
         </div>
       </section>
+      <TargetPicker run={run} dispatch={dispatch} />
     </div>
   );
 }

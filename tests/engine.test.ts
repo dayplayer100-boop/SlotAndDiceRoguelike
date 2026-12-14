@@ -37,7 +37,7 @@ describe('chains', () => {
 describe('payline', () => {
   it('single dagger hits for base and builds edge', () => {
     const r = resolvePayline(['dagger', 'shield', 'coin'], ctx);
-    expect(r.hits).toEqual([{ dmg: 3, pierce: 0, count: 1 }]);
+    expect(r.hits).toEqual([{ dmg: 3, pierce: 0, count: 1, src: 'dagger' }]);
     expect(r.edge).toBe(1);
     expect(r.block).toBe(3);
     expect(r.gold).toBe(2);
@@ -45,7 +45,7 @@ describe('payline', () => {
 
   it('dagger barrage multi-hits, pierces and consumes edge', () => {
     const r = resolvePayline(['dagger', 'dagger', 'dagger'], { ...ctx, edge: 1 });
-    expect(r.hits).toEqual([{ dmg: 5, pierce: 0.5, count: 5 }]);
+    expect(r.hits).toEqual([{ dmg: 5, pierce: 0.5, count: 5, src: 'barrage' }]);
     expect(r.edge).toBe(0);
     expect(r.edgeConsumed).toBe(4);
     expect(r.crits).toBe(1);
@@ -131,7 +131,7 @@ function autoPlay(s: GameState, steps: number) {
       const c = r.combat!;
       const idx = c.dice.findIndex((d) => !d.used);
       s = !c.fired ? reduce(s, { type: 'fire' }) : idx >= 0 ? reduce(s, { type: 'useDie', index: idx }) : reduce(s, { type: 'endTurn' });
-    } else if (r.screen === 'reward') s = reduce(s, { type: 'collectReward' });
+    } else if (r.screen === 'reward') s = r.levelUp ? reduce(s, { type: 'pickTalent', index: 0 }) : reduce(s, { type: 'collectReward' });
     else if (r.screen === 'pack') {
       s = reduce(s, { type: 'pickOption', index: 0 });
       const p = s.run!.pending;

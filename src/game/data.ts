@@ -74,6 +74,7 @@ export interface RelicDef {
   sprite: string;
   desc: string;
   rarity: 0 | 1 | 2 | 3;
+  evo?: boolean; // nur durch Evolution erhältlich
 }
 
 export const RELICS: Record<string, RelicDef> = {
@@ -134,6 +135,16 @@ export const RELICS: Record<string, RelicDef> = {
   supernova: { name: 'Supernova', sprite: 'bomb', desc: 'Bomben-Ketten ab 3 verdreifachen den MULTI dieser Auslösung.', rarity: 3 },
   eclipse: { name: 'Finsternis', sprite: 'moon', desc: 'Block aus Mond-Symbolen trifft den Gegner zusätzlich als echter Schaden.', rarity: 3 },
   chronos: { name: 'Chronos-Uhr', sprite: 'arrows', desc: '+1 Bonus-Auslösung und +1 Nachdreh in jedem Zug.', rarity: 3 },
+  // ---- Evolutionen
+  starBomb: { name: 'Sternenbombe', sprite: 'bomb', desc: 'Bomben: 15 echter Schaden, kein Selbstschaden, jede Bombenkette ×3 MULTI.', rarity: 3, evo: true },
+  skyCutter: { name: 'Himmelsschneider', sprite: 'dagger', desc: 'Dolchhagel +3 Treffer, 100% durchdringend, verbraucht nur 50% Schärfe.', rarity: 3, evo: true },
+  basiliskHeart: { name: 'Basilisken-Herz', sprite: 'poison', desc: 'Gift sinkt nie und tickt zusätzlich ×1.5 (inkl. Drüse + Katalysator).', rarity: 3, evo: true },
+  platinum7: { name: 'Platin-7', sprite: 'seven', desc: 'Jackpots mindestens ×5 MULTI (+2 Stufen) und +25 Gold.', rarity: 3, evo: true },
+  eternalWinter: { name: 'Ewiger Winter', sprite: 'ice', desc: 'Frost bis 9 stapelbar; bei 9 Frost wird ein Gegner unter 20% LP hingerichtet.', rarity: 3, evo: true },
+  bloodChalice: { name: 'Blutkelch', sprite: 'heart', desc: 'Überheilung wird zu Block, der den ganzen Kampf bestehen bleibt.', rarity: 3, evo: true },
+  galaxyAtlas: { name: 'Galaxien-Atlas', sprite: 'star', desc: 'Jeder Kampf beginnt mit 50% der Kraft am Ende des letzten Kampfes.', rarity: 3, evo: true },
+  perpetuum: { name: 'Perpetuum Mobile', sprite: 'arrows', desc: '+2 Nachdreh, +2 Stups und +2 Halten in jedem Zug.', rarity: 3, evo: true },
+  singularityCore: { name: 'Singularitäts-Kern', sprite: 'blank', desc: 'Jeder Dreh ohne Niete auf der Linie: Zug-MULTI +×0.5.', rarity: 3, evo: true },
 };
 
 export interface ArchetypeDef {

@@ -4,12 +4,16 @@ import {
 } from './data';
 import { fmt, fmtMult, safe } from './format';
 import { applyRings, MAX_RING_SLOTS, RING_PRICE, RINGS, ringSellValue } from './rings';
+import {
+  ALT_DIE, effectiveRelics, EVOLUTIONS, masteryLevel, RELIC_TAGS, RING_TAGS, SET_STEPS, SETS, SIGNATURE_RING, SKILLS, TALENTS, TREE_BY_ID,
+  ULT_GAIN, ULT_MAX, xpForKill, xpToNext, type SetId, type TalentTag,
+} from './progression';
 import type {
-  ArchetypeId, Combat, Die, Enemy, Face, FxEvent, GameState, Meta, PackKind, PackOption, ReelState, RingInst, Run,
+  ArchetypeId, Combat, Die, Enemy, Face, FxEvent, GameState, Intent, Meta, PackKind, PackOption, ReelState, RingInst, Run,
   RunSummary, ShopItem, Sym,
 } from './types';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 // ================================================================ formulas
 
@@ -69,6 +73,37 @@ export interface Hit {
   dmg: number; // per hit, already multiplied
   pierce: number; // fraction ignoring block
   count: number;
+  src?: 'dagger' | 'barrage' | 'bolt';
+}
+
+/** Modifikatoren aus Talenten, Sets, Lizenz und Skills/Ults für eine Auslösung. */
+export interface PayMods {
+  fireX2?: boolean;
+  boltHits?: number;
+  boltAdd?: number;
+  boltMul?: number;
+  boltChill?: number;
+  comboBonus?: number;
+  skullPct?: number;
+  gemBase?: number;
+  flameAdd?: number;
+  poisonAdd?: number;
+  noBombSelf?: boolean;
+  trueMul?: number;
+  trueAdd?: number;
+  barrageHits?: number;
+  firstDaggerX2?: boolean;
+  doubleStab?: boolean;
+  vortexAdd?: number;
+  fourLeaf?: number;
+  riskRoll?: number;
+  nearMiss?: boolean;
+  goldRush?: number;
+  prism?: boolean;
+  blankBlock?: number;
+  extraMultPerSym?: number;
+  heartAdd?: number;
+  bonus?: number[]; // fester Grundwert-Bonus pro Walzenposition
 }
 
 export interface PaylineResult {
@@ -94,6 +129,12 @@ export interface PaylineResult {
   locks: number;
   statusMult: number;
   moonBlock: number;
+  jackpots: number;
+  bombChains: number;
+  bombs: number;
+  daggerChain: boolean;
+  flameChain: boolean;
+  boltChains: number;
   popups: { text: string; tone: FxEvent['tone']; big: boolean }[];
 }
 
@@ -104,6 +145,7 @@ export interface PaylineCtx {
   symLevels: Partial<Record<Sym, number>>;
   enemyMaxHp: number;
   pmult: number; // player multiplier (turn ×, permanent ×, relics, weak)
+  mods?: PayMods;
 }
 
 /**
@@ -113,38 +155,57 @@ export interface PaylineCtx {
  */
 export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
   const has = (r: string) => ctx.relics.includes(r);
-  const syms = has('blackHole') ? rawSyms.map((s) => (s === 'blank' ? 'mult' : s)) : rawSyms;
+  const md = ctx.mods ?? {};
+  const lineSyms = has('blackHole') ? rawSyms.map((s) => (s === 'blank' ? 'mult' : s)) : rawSyms;
+  const syms: Sym[] = md.prism ? lineSyms.map((s) => (s === 'gem' ? 'mult' : s)) : lineSyms;
   const lvl = (s: Sym) => 1 + 0.5 * (ctx.symLevels[s] ?? 0);
   const wildBonus = has('wildHeart') ? 1 : 0.5;
+  const combo = (n: number) => comboMult(n) + (md.comboBonus ?? 0);
   const chains = findChains(syms);
+  const gemBase = md.gemBase ?? SYMBOL_BASE.gem;
+  const chainBonus = (c: Chain) => {
+    let b = 0;
+    for (let k = c.start; k < c.start + c.n; k++) b += md.bonus?.[k] ?? 0;
+    return b;
+  };
   const out: PaylineResult = {
     chains, hits: [], trueDmg: 0, block: 0, gold: 0, poison: 0, bleed: 0, heal: 0, respins: 0, nudges: 0, bonusCapAdd: 0,
     crits: 0, maxChain: 0, edge: ctx.edge, edgeConsumed: 0, mult: 1, popups: [],
     selfDmg: 0, powerGain: 0, chill: 0, locks: 0, statusMult: 1, moonBlock: 0,
+    jackpots: 0, bombChains: 0, bombs: 0, daggerChain: false, flameChain: false, boltChains: 0,
   };
   const uniqueOnLine = new Set(syms.filter((x) => x !== 'blank')).size;
   let goldDouble = false;
   let chainMult = 1;
-  const rawHits: { per: number; pierce: number; count: number }[] = [];
+  const rawHits: { per: number; pierce: number; count: number; src: Hit['src'] }[] = [];
   let rawTrue = 0;
-  const amount = (s: Sym, c: Chain, base: number) => base * lvl(s) * c.n * (comboMult(c.n) + wildBonus * c.wilds);
+  const amount = (s: Sym, c: Chain, base: number) => (base * lvl(s) * c.n + chainBonus(c)) * (combo(c.n) + wildBonus * c.wilds);
+  let firstDagger = md.firstDaggerX2 ?? false;
 
   for (const c of chains) {
     out.maxChain = Math.max(out.maxChain, c.n);
     if (c.n >= 2) out.popups.push({ text: `KOMBO x${c.n}!`, tone: c.n >= 3 ? 'crit' : 'info', big: c.n >= 3 });
     switch (c.sym) {
       case 'dagger': {
-        const base = (SYMBOL_BASE.dagger + (has('whetstone') ? 1 : 0)) * lvl('dagger') + ctx.power;
+        const base = (SYMBOL_BASE.dagger + (has('whetstone') ? 1 : 0)) * lvl('dagger') + ctx.power + chainBonus(c) / c.n;
         out.edge += c.n - c.wilds;
         if (c.n === 1) {
-          rawHits.push({ per: base, pierce: 0, count: 1 });
+          rawHits.push({ per: base, pierce: 0, count: 1, src: 'dagger' });
         } else {
-          const count = c.n + Math.floor(out.edge / 2);
-          const per = Math.ceil(base * (1 + 0.25 * (c.n - 1) + wildBonus * c.wilds));
-          rawHits.push({ per, pierce: has('serrated') ? 1 : 0.5, count });
-          out.edgeConsumed += out.edge;
-          out.popups.push({ text: `HAGEL ${count} TREFFER`, tone: 'dmg', big: c.n >= 3 });
-          if (!has('infinityEdge')) out.edge = 0;
+          const n = md.doubleStab && c.n === 2 ? 3 : c.n;
+          const sky = has('skyCutter');
+          const count = n + Math.floor(out.edge / 2) + (md.barrageHits ?? 0) + (sky ? 3 : 0);
+          let per = Math.ceil(base * (1 + 0.25 * (n - 1) + wildBonus * c.wilds + (md.comboBonus ?? 0)));
+          if (firstDagger) {
+            per *= 2;
+            firstDagger = false;
+            out.popups.push({ text: 'MEUCHELMORD ×2', tone: 'crit', big: true });
+          }
+          rawHits.push({ per, pierce: has('serrated') || sky ? 1 : 0.5, count, src: 'barrage' });
+          out.daggerChain = true;
+          out.edgeConsumed += sky ? Math.ceil(out.edge / 2) : out.edge;
+          out.popups.push({ text: `HAGEL ${count} TREFFER`, tone: 'dmg', big: n >= 3 });
+          if (!has('infinityEdge')) out.edge = sky ? Math.floor(out.edge / 2) : 0;
         }
         break;
       }
@@ -155,30 +216,35 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
         out.gold += amount('coin', c, SYMBOL_BASE.coin) * (has('luckyCoin') ? 1.5 : 1);
         break;
       case 'poison':
-        out.poison += amount('poison', c, SYMBOL_BASE.poison + (has('gland') ? 1 : 0));
+        out.poison += amount('poison', c, SYMBOL_BASE.poison + (has('gland') ? 1 : 0) + (md.poisonAdd ?? 0));
         break;
       case 'bleed':
         out.bleed += amount('bleed', c, SYMBOL_BASE.bleed + (has('lancet') ? 1 : 0));
         break;
       case 'flame':
-        rawTrue += amount('flame', c, SYMBOL_BASE.flame + (has('kindling') ? 2 : 0));
+        rawTrue += amount('flame', c, SYMBOL_BASE.flame + (has('kindling') ? 2 : 0) + (md.flameAdd ?? 0)) * (md.fireX2 ? 2 : 1);
+        if (c.n >= 2) out.flameChain = true;
         break;
       case 'heart':
-        out.heal += amount('heart', c, SYMBOL_BASE.heart) * (has('leech') ? 2 : 1);
+        out.heal += amount('heart', c, SYMBOL_BASE.heart + (md.heartAdd ?? 0)) * (has('leech') ? 2 : 1);
         break;
       case 'gem': {
-        const m = 1 + amount('gem', c, SYMBOL_BASE.gem);
+        const m = 1 + amount('gem', c, gemBase);
         chainMult *= m;
         out.gold += c.n;
         out.popups.push({ text: `JUWEL ${fmtMult(m)}`, tone: 'mult', big: m >= 2 });
         break;
       }
       case 'skull':
-        rawTrue += (amount('skull', c, has('executioner') ? 7 : SYMBOL_BASE.skull) / 100) * ctx.enemyMaxHp;
+        rawTrue += (amount('skull', c, md.skullPct ?? (has('executioner') ? 7 : SYMBOL_BASE.skull)) / 100) * ctx.enemyMaxHp;
         break;
       case 'clover':
         out.respins += c.n;
         out.nudges += c.n;
+        if (md.fourLeaf) {
+          out.edge += c.n * md.fourLeaf;
+          out.gold += 2 * c.n * md.fourLeaf;
+        }
         if (c.n >= 3 && has('cloverEngine')) {
           out.respins += 3;
           out.bonusCapAdd += 1;
@@ -188,7 +254,10 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
       case 'seven': {
         const need = has('jackpot') ? 2 : 3;
         if (c.n >= need) {
-          const m = c.n >= 5 ? 7 : c.n >= 4 ? 5 : c.n >= 3 ? 3 : 2;
+          const m0 = c.n >= 5 ? 7 : c.n >= 4 ? 5 : c.n >= 3 ? 3 : 2;
+          const m = has('platinum7') ? Math.max(5, m0 + 2) : m0;
+          if (has('platinum7')) out.gold += 25;
+          out.jackpots++;
           chainMult *= m * lvl('seven');
           out.popups.push({ text: `JACKPOT ×${m * lvl('seven')}!`, tone: 'gold', big: true });
         } else {
@@ -196,18 +265,25 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
         }
         break;
       }
-      case 'bomb':
-        rawTrue += amount('bomb', c, SYMBOL_BASE.bomb + (has('fuse') ? 3 : 0));
-        if (!has('blastShield')) out.selfDmg += c.n - c.wilds;
-        if (c.n >= 3 && has('supernova')) {
+      case 'bomb': {
+        const star = has('starBomb');
+        rawTrue += amount('bomb', c, star ? 15 : SYMBOL_BASE.bomb + (has('fuse') ? 3 : 0)) * (md.fireX2 ? 2 : 1);
+        if (!has('blastShield') && !md.noBombSelf) out.selfDmg += c.n - c.wilds;
+        out.bombs += c.n - c.wilds;
+        if (c.n >= 2) out.bombChains++;
+        if ((star && c.n >= 2) || (!star && c.n >= 3 && has('supernova'))) {
           chainMult *= 3;
-          out.popups.push({ text: 'SUPERNOVA ×3!', tone: 'crit', big: true });
+          out.popups.push({ text: star ? 'STERNENBOMBE ×3!' : 'SUPERNOVA ×3!', tone: 'crit', big: true });
         }
         break;
+      }
       case 'bolt': {
-        const per = Math.ceil((SYMBOL_BASE.bolt + (has('copperWire') ? 2 : 0)) * lvl('bolt') * (comboMult(c.n) + wildBonus * c.wilds));
-        rawHits.push({ per, pierce: 1, count: c.n + (has('stormRod') ? 2 : 0) });
-        out.popups.push({ text: `BLITZ ${c.n + (has('stormRod') ? 2 : 0)}×`, tone: 'crit', big: c.n >= 3 });
+        const per = Math.ceil(((SYMBOL_BASE.bolt + (has('copperWire') ? 2 : 0)) * lvl('bolt') + (md.boltAdd ?? 0) + chainBonus(c) / c.n) * (combo(c.n) + wildBonus * c.wilds) * (md.boltMul ?? 1));
+        const count = c.n + (has('stormRod') ? 2 : 0) + (md.boltHits ?? 0);
+        rawHits.push({ per, pierce: 1, count, src: 'bolt' });
+        out.boltChains++;
+        out.chill += md.boltChill ?? 0;
+        out.popups.push({ text: `BLITZ ${count}×`, tone: 'crit', big: c.n >= 3 });
         break;
       }
       case 'star':
@@ -230,7 +306,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
         break;
       case 'vortex': {
         const n = c.n + (has('maelstrom') ? 1 : 0);
-        const m = n >= 3 ? 3 : n === 2 ? 2 : 1.5;
+        const m = (n >= 3 ? 3 : n === 2 ? 2 : 1.5) + (md.vortexAdd ?? 0);
         out.statusMult *= m;
         out.popups.push({ text: `STRUDEL ×${m}`, tone: 'poison', big: m >= 3 });
         break;
@@ -241,6 +317,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
       case 'tiara':
         out.gold += amount('tiara', c, SYMBOL_BASE.tiara) * (has('crownVault') ? 2 : 1);
         if (c.n >= 3) goldDouble = true;
+        if (md.goldRush) chainMult *= 1 + 0.2 * md.goldRush * (c.n - c.wilds);
         break;
       case 'bell':
         rawTrue += amount('bell', c, (has('bellRope') ? 4 : SYMBOL_BASE.bell) * uniqueOnLine);
@@ -254,9 +331,31 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
     }
     if (c.n >= 3) out.crits++;
   }
+  // ---- Zusätze aus Talenten/Ults, die die ganze Linie betrachten
+  const raw = rawSyms;
+  if (md.prism) {
+    const g = lineSyms.filter((y) => y === 'gem').length;
+    if (g > 0) {
+      chainMult *= (1 + gemBase * lvl('gem')) ** g;
+      out.gold += g;
+    }
+  }
+  if (md.nearMiss && out.jackpots === 0 && raw.filter((y) => y === 'seven').length >= 2) {
+    chainMult *= 1.5;
+    out.popups.push({ text: 'KNAPP DANEBEN ×1.5', tone: 'gold', big: false });
+  }
+  const blanks = raw.filter((y) => y === 'blank').length;
+  if (md.riskRoll && blanks) out.gold += 2 * md.riskRoll * blanks;
+  if (md.blankBlock && blanks) out.block += md.blankBlock * blanks;
+  if (md.extraMultPerSym) {
+    const n = raw.filter((y) => y !== 'blank').length;
+    if (n > 0) chainMult *= 1 + md.extraMultPerSym * n;
+  }
+  if (rawTrue > 0 && md.trueAdd) rawTrue += md.trueAdd;
+  rawTrue *= md.trueMul ?? 1;
   const M = safe(ctx.pmult * chainMult);
   out.mult = M;
-  out.hits = rawHits.map((h) => ({ dmg: safe(Math.round(h.per * M)), pierce: h.pierce, count: h.count }));
+  out.hits = rawHits.map((h) => ({ dmg: safe(Math.round(h.per * M)), pierce: h.pierce, count: h.count, src: h.src }));
   out.trueDmg = safe(Math.round(rawTrue * M));
   if (has('mirrorShield')) out.block *= M;
   if (has('philosopher')) {
@@ -345,10 +444,49 @@ export function symAt(c: Combat, i: number, offset: number): Sym {
 }
 
 export function playerMult(run: Run, c: Combat): number {
-  const has = (r: string) => run.relics.includes(r);
+  const rel = effectiveRelics(run.relics);
+  const has = (r: string) => rel.includes(r);
+  const tb = c.tb ?? {};
+  const curse = 1 + 0.15 * (run.talents?.curseEater ?? 0) * run.blights.length;
+  const frozen = tb.zero && (c.enemy.frozen ?? 0) > 0 ? 3 : 1;
+  const locked = tb.lockMul ? 1.5 ** c.reels.filter((r) => r.locked).length : 1;
   return safe(
-    c.turnMult * run.permMult * (has('crown') ? 2 : 1) * (has('goldenGun') ? 1 + run.gold / 100 : 1) * (c.playerWeak > 0 ? 0.75 : 1),
+    c.turnMult * run.permMult * (has('crown') ? 2 : 1) * (has('goldenGun') ? 1 + run.gold / 100 : 1) * (c.playerWeak > 0 ? 0.75 : 1) *
+      curse * frozen * locked,
   );
+}
+
+// ================================================================ progression helpers
+
+/** Anzahl Relikte + Ringe mit einem Tag des Sets. */
+export function setCount(run: Run, set: SetId): number {
+  const tags = SETS[set].tags;
+  const hit = (t: string[] | undefined) => !!t && t.some((x) => (tags as string[]).includes(x));
+  return run.relics.filter((r) => hit(RELIC_TAGS[r])).length + run.rings.filter((r) => hit(RING_TAGS[r.key])).length;
+}
+
+/** Erreichte Set-Stufe 0..3 (3/5/7 Teile). */
+export function setTier(run: Run, set: SetId): number {
+  const n = setCount(run, set);
+  return SET_STEPS.filter((k) => n >= k).length;
+}
+
+export function skillCooldown(meta: Meta, run: Run): number {
+  const base = SKILLS[run.archetype].cd;
+  return masteryOf(meta, run.archetype).lv >= 4 ? Math.max(1, base - 1) : base;
+}
+
+export function masteryOf(meta: Meta, hero: ArchetypeId) {
+  return meta.heroMastery?.[hero] ?? { xp: 0, lv: 1, loadout: 0 as 0 | 1 };
+}
+
+export function hasNode(meta: Meta, id: string) {
+  return meta.unlockedNodes?.includes(id) ?? false;
+}
+
+/** Ein Stups darf die Walze um 2 Felder bewegen (Feingefühl oder Lizenz M3). */
+export function canNudge2(meta: Meta, run: Run) {
+  return (run.talents?.finesse ?? 0) > 0 || hasNode(meta, 'M3');
 }
 
 export function faceScore(fc: Face): number {
@@ -364,7 +502,7 @@ export function faceScore(fc: Face): number {
 export function defaultMeta(): Meta {
   return {
     shards: 0, totalShards: 0, unlockedArchetypes: ['rogue'], maxAscension: 0, packTier: 0, vitality: 0,
-    runs: 0, bestFloor: 0, bestCombo: 0, prestiges: 0,
+    runs: 0, bestFloor: 0, bestCombo: 0, prestiges: 0, unlockedNodes: [], heroMastery: {},
   };
 }
 
@@ -377,7 +515,7 @@ export type Action =
   | { type: 'abandonRun' }
   | { type: 'useDie'; index: number }
   | { type: 'slotDie'; index: number; reel: number }
-  | { type: 'nudge'; reel: number; dir: 1 | -1 }
+  | { type: 'nudge'; reel: number; dir: 1 | -1 | 2 | -2 }
   | { type: 'toggleLock'; reel: number }
   | { type: 'respin' }
   | { type: 'fire' }
@@ -408,6 +546,17 @@ export type Action =
   | { type: 'moveRing'; from: number; to: number }
   | { type: 'sellRing'; index: number }
   | { type: 'chooseRingReplace'; index: number }
+  | { type: 'useSkill' }
+  | { type: 'targetSkill'; index: number }
+  | { type: 'useUlt' }
+  | { type: 'pickTalent'; index: number }
+  | { type: 'unlockNode'; id: string }
+  | { type: 'swapReels'; reel: number }
+  | { type: 'setLoadout'; hero: ArchetypeId; loadout: 0 | 1 }
+  | { type: 'resetSkill' }
+  | { type: 'rerollShop' }
+  | { type: 'rerollPack' }
+  | { type: 'forgeExtra' }
   | { type: 'clearEvents'; upTo: number };
 
 class Ctx {
@@ -435,7 +584,13 @@ class Ctx {
     return this.s.run;
   }
   has(r: string) {
-    return this.run.relics.includes(r);
+    return effectiveRelics(this.run.relics).includes(r);
+  }
+  tal(id: string) {
+    return this.run.talents[id] ?? 0;
+  }
+  node(id: string) {
+    return hasNode(this.s.meta, id);
   }
   nid(prefix: string) {
     this.run.idSeq++;
@@ -476,6 +631,20 @@ function handle(x: Ctx, a: Action) {
       return;
     case 'buyMeta':
       return buyMeta(x, a);
+    case 'unlockNode': {
+      const m = s.meta;
+      const n = TREE_BY_ID[a.id];
+      if (!n || m.unlockedNodes.includes(n.id) || m.shards < n.cost || !n.requires.every((r) => m.unlockedNodes.includes(r))) invalid();
+      m.shards -= n.cost;
+      m.unlockedNodes.push(n.id);
+      return;
+    }
+    case 'setLoadout': {
+      const ms = masteryOf(s.meta, a.hero);
+      if (ms.lv < 2) invalid();
+      s.meta.heroMastery[a.hero] = { ...ms, loadout: a.loadout };
+      return;
+    }
     default:
       break;
   }
@@ -491,14 +660,15 @@ function handle(x: Ctx, a: Action) {
       const r = run.rings[a.index];
       if (run.summary || !r) invalid();
       run.rings.splice(a.index, 1);
-      gainGold(x, ringSellValue(r.key));
-      x.emit({ kind: 'popup', text: `VERKAUFT +${ringSellValue(r.key)} G`, tone: 'gold', target: 'center' });
+      const v = sellValue(x, r.key);
+      gainGold(x, v);
+      x.emit({ kind: 'popup', text: `VERKAUFT +${v} G`, tone: 'gold', target: 'center' });
       return;
     }
     case 'chooseRingReplace': {
       const p = run.pending;
       if (!p || p.kind !== 'ringReplace' || !run.rings[a.index]) invalid();
-      gainGold(x, ringSellValue(run.rings[a.index].key));
+      gainGold(x, sellValue(x, run.rings[a.index].key));
       run.rings[a.index] = newRing(x, p.ring);
       run.pending = null;
       if (p.fromPack) finishPack(x);
@@ -511,10 +681,13 @@ function handle(x: Ctx, a: Action) {
     case 'nudge': {
       const c = combat(x);
       const r = c.reels[a.reel];
-      if (!r || c.fired || c.nudges <= 0 || r.forced || r.locked) invalid();
-      r.pos = (r.pos + a.dir + c.strips[a.reel].length) % c.strips[a.reel].length;
+      if (!r || c.fired || c.nudges <= 0 || r.forced || r.locked || c.pendingTarget) invalid();
+      if (Math.abs(a.dir) === 2 && !canNudge2(s.meta, run)) invalid();
+      const len = c.strips[a.reel].length;
+      r.pos = (((r.pos + a.dir) % len) + len) % len;
       c.nudges--;
       c.nudgesUsed++;
+      if (x.tal('whetMaster')) c.edge += x.tal('whetMaster');
       growRings(x, 'tinkerer', 0.1);
       return;
     }
@@ -534,21 +707,87 @@ function handle(x: Ctx, a: Action) {
     }
     case 'respin': {
       const c = combat(x);
-      if (c.fired || c.respins <= 0) invalid();
-      c.respins--;
+      if (c.fired || c.pendingTarget) invalid();
+      if (x.tal('freeSpin') && !c.cb.freeSpin) {
+        c.cb.freeSpin = 1;
+        x.emit({ kind: 'popup', text: 'FREIDREH!', tone: 'heal', target: 'center' });
+      } else if (c.respins > 0) {
+        c.respins--;
+      } else if (x.tal('bloodToll') && run.hp > 3) {
+        run.hp -= 3;
+        x.emit({ kind: 'popup', text: '-3 LP BLUTZOLL', tone: 'hurt', target: 'player' });
+      } else invalid();
       spinReels(x, c, false);
       return;
     }
+    case 'useSkill':
+      return useSkill(x);
+    case 'targetSkill':
+      return targetSkill(x, a.index);
+    case 'useUlt':
+      return useUlt(x);
+    case 'pickTalent':
+      return pickTalent(x, a.index);
+    case 'swapReels': {
+      const c = combat(x);
+      const b = a.reel + 1;
+      if (!x.node('M7') || c.fired || c.tb.swapped || c.pendingTarget || a.reel < 0 || b >= c.reels.length) invalid();
+      [c.strips[a.reel], c.strips[b]] = [c.strips[b], c.strips[a.reel]];
+      [c.reels[a.reel], c.reels[b]] = [c.reels[b], c.reels[a.reel]];
+      [run.reels[a.reel], run.reels[b]] = [run.reels[b], run.reels[a.reel]];
+      c.tb.swapped = 1;
+      x.emit({ kind: 'popup', text: 'WALZEN GETAUSCHT', tone: 'info', target: 'center' });
+      return;
+    }
+    case 'resetSkill': {
+      const c = combat(x);
+      if (!x.node('S5') || c.cb.s5 || c.skillCd <= 0 || run.hp <= 5) invalid();
+      run.hp -= 5;
+      c.skillCd = 0;
+      c.cb.s5 = 1;
+      x.emit({ kind: 'popup', text: '-5 LP · SKILL BEREIT', tone: 'hurt', target: 'player' });
+      return;
+    }
+    case 'rerollShop': {
+      if (run.screen !== 'shop' || run.pending) invalid();
+      const free = x.node('T2') && !run.counters.shopRerolled;
+      const price = free ? 0 : shopRerollPrice(run);
+      if (run.gold < price) invalid();
+      run.gold -= price;
+      run.counters.shopRerolled = (run.counters.shopRerolled ?? 0) + 1;
+      run.shop = makeShop(x);
+      return;
+    }
+    case 'rerollPack': {
+      if (run.screen !== 'pack' || !run.pack || run.pending || !x.node('T3') || run.flags.packRerolled) invalid();
+      run.flags.packRerolled = true;
+      run.stats.packsOpened--;
+      const devil = run.flags.devilPact;
+      openPack(x, run.pack.kind, run.packReturn);
+      run.flags.devilPact = devil;
+      return;
+    }
+    case 'forgeExtra':
+      if (run.screen !== 'forge' || !run.forgeUsed || !x.node('T6') || run.counters.forgeExtra || run.gold < 10) invalid();
+      run.gold -= 10;
+      run.counters.forgeExtra = 1;
+      run.forgeUsed = false;
+      return;
     case 'fire':
       return fire(x);
     case 'endTurn':
       return endTurn(x);
     case 'collectReward':
+      if (run.levelUp) invalid();
       return collectReward(x);
     case 'visit':
       if (run.screen !== 'crossroads') invalid();
-      if (a.node === 'shop') return goTo(x, 'shop');
+      if (a.node === 'shop') {
+        run.counters.shopRerolled = 0;
+        return goTo(x, 'shop');
+      }
       run.forgeUsed = false;
+      run.counters.forgeExtra = 0;
       return goTo(x, 'forge');
     case 'skipNode':
       if (run.screen !== 'crossroads') invalid();
@@ -564,6 +803,7 @@ function handle(x: Ctx, a: Action) {
       return pickOption(x, a.index);
     case 'skipPack':
       if (run.screen !== 'pack') invalid();
+      run.flags.devilPact = false;
       run.pack = null;
       run.pending = null;
       return goTo(x, run.packReturn);
@@ -596,7 +836,7 @@ function handle(x: Ctx, a: Action) {
       return goTo(x, 'path');
     case 'forgeRest':
       if (run.screen !== 'forge' || run.forgeUsed) invalid();
-      heal(x, Math.ceil(run.maxHp * 0.35));
+      heal(x, Math.ceil(run.maxHp * 0.35 * (x.node('M6') ? 1.6 : 1)));
       run.forgeUsed = true;
       return;
     case 'forgeFuseDice':
@@ -636,21 +876,38 @@ function startRun(x: Ctx, id: ArchetypeId, ascension: number) {
   if (s.run && !s.run.summary) invalid();
   if (!s.meta.unlockedArchetypes.includes(id) || ascension < 0 || ascension > s.meta.maxAscension) invalid();
   const def = ARCHETYPES[id];
-  const hp = def.hp + s.meta.vitality * 5 - (ascension >= 5 ? 6 : 0);
-  s.run = {
-    archetype: id, ascension, floor: 1, hp, maxHp: hp, gold: def.gold,
-    dice: [], reels: [], relics: [...def.relics], rings: [], ringSlots: 4, symLevels: {}, permMult: 1, blights: [], endless: false,
+  const m = s.meta;
+  const hp = def.hp + m.vitality * 5 - (ascension >= 5 ? 6 : 0) + (hasNode(m, 'K5') ? 6 : 0);
+  const run: Run = {
+    archetype: id, ascension, floor: 1, hp, maxHp: hp, gold: def.gold + (hasNode(m, 'T1') ? 15 : 0),
+    dice: [], reels: [], relics: [...def.relics], rings: [], ringSlots: hasNode(m, 'T7') ? 5 : 4, symLevels: {}, permMult: 1, blights: [], endless: false,
     screen: 'combat', combat: null, shop: [], forgeUsed: false, pack: null,
     packReturn: 'crossroads', pending: null, reward: null, idSeq: 0, summary: null,
     stats: {
       damageDealt: 0, highestCombo: 0, highestHit: 0, highestMult: 1, goldEarned: 0, enemiesKilled: 0, bossesKilled: 0, turns: 0, crits: 0,
       packsOpened: 0, ringsTriggered: 0,
     },
+    ...freshProgress(),
   };
-  for (const faces of def.dice) s.run.dice.push({ id: x.nid('d'), faces: faces.map((fc) => ({ ...fc })), level: 0 });
-  for (const strip of def.reels) s.run.reels.push({ id: x.nid('r'), strip: [...strip] });
-  s.meta.runs++;
+  s.run = run;
+  const ms = masteryOf(m, id);
+  def.dice.forEach((faces, i) => {
+    const use = i === 1 && ms.lv >= 2 && ms.loadout === 1 ? ALT_DIE[id] : faces;
+    run.dice.push({ id: x.nid('d'), faces: use.map((fc) => ({ ...fc })), level: 0 });
+  });
+  for (const strip of def.reels) run.reels.push({ id: x.nid('r'), strip: [...strip] });
+  if (hasNode(m, 'M4')) run.reels[0].strip.push('clover');
+  if (ms.lv >= 3) run.rings.push(newRing(x, SIGNATURE_RING[id]));
+  m.runs++;
   startCombat(x, false);
+  if (hasNode(m, 'T8')) openPack(x, 'ring', 'combat');
+}
+
+/** Startwerte der Lauf-Progression (auch für alte Spielstände). */
+export function freshProgress() {
+  return {
+    lv: 1, xp: 0, xpToNext: xpToNext(1), talents: {}, evolutions: [], flags: {}, counters: {}, levelUp: null, ultBank: 0,
+  } satisfies Partial<Run>;
 }
 
 export function isBossFloor(floor: number) {
@@ -684,26 +941,36 @@ function startCombat(x: Ctx, elite: boolean) {
     strips[x.int(strips.length)].push('blank');
     strips[x.int(strips.length)].push('blank');
   }
+  const edge = (x.has('sharpMind') ? 3 : 0) + (x.node('K1') ? 2 : 0) + (setTier(run, 'blade') >= 1 ? 2 : 0);
+  const power = (x.node('K8') ? 1 : 0) + (x.has('galaxyAtlas') ? Math.floor((run.counters.lastPower ?? 0) * 0.5) : 0);
+  const block = (x.has('warChest') ? Math.min(50, Math.floor(run.gold * 0.2)) : 0) + 8 * x.tal('fortress');
   run.combat = {
     enemy, turn: 0, dice: [], strips, reels: strips.map(() => ({ pos: 0, locked: false, forced: null })),
-    locks: 0, nudges: 0, respins: 0, fired: false, bonusFires: 0, bonusCap: 2, edge: x.has('sharpMind') ? 3 : 0, power: 0, turnMult: 1,
-    firesThisCombat: 0, nudgesUsed: 0, playerBlock: x.has('warChest') ? Math.min(50, Math.floor(run.gold * 0.2)) : 0, playerPoison: 2 * blightStacks(run, 'toxic'), playerWeak: blightStacks(run, 'cursed'), rollKey: 0, spinKey: 0,
+    locks: 0, nudges: 0, respins: 0, fired: false, bonusFires: 0, bonusCap: 2, edge, power, turnMult: 1,
+    firesThisCombat: 0, nudgesUsed: 0, playerBlock: block, playerPoison: 2 * blightStacks(run, 'toxic'), playerWeak: blightStacks(run, 'cursed'), rollKey: 0, spinKey: 0,
     log: [`${def.name} erscheint!`],
+    skillCd: 0, ultCharge: Math.min(ULT_MAX, run.ultBank), ultUsedThisTurn: false, tb: {}, cb: {}, lastDie: null,
   };
   run.screen = 'combat';
   startPlayerTurn(x);
 }
 
 function spinReels(x: Ctx, c: Combat, all: boolean) {
+  const pre = c.foresight?.shift();
+  if (c.foresight && c.foresight.length === 0) c.foresight = undefined;
   c.reels.forEach((r: ReelState, i) => {
     if (all) {
       r.locked = false;
       r.forced = null;
     }
     if (r.locked || r.forced) return;
-    r.pos = x.int(c.strips[i].length);
+    r.pos = pre?.[i] !== undefined ? pre[i] % c.strips[i].length : x.int(c.strips[i].length);
   });
   c.spinKey++;
+  if (x.has('singularityCore') && !c.reels.some((_, i) => visibleSym(c, i) === 'blank')) {
+    c.turnMult = safe(c.turnMult + 0.5);
+    x.emit({ kind: 'popup', text: `KERN: ZUG ${fmtMult(c.turnMult)}`, tone: 'mult', target: 'center' });
+  }
 }
 
 function rollDice(x: Ctx, c: Combat, onlyUnused = false, except = -1) {
@@ -724,29 +991,56 @@ function startPlayerTurn(x: Ctx) {
   const c = run.combat!;
   c.turn++;
   run.stats.turns++;
-  c.playerBlock = x.has('barricade') ? Math.floor(c.playerBlock / 2) : 0;
+  const prevTb = c.tb;
+  // Zug 1 behält den Start-Block (Kriegskasse, Festung)
+  const kept = c.turn === 1 || prevTb.keepBlock ? c.playerBlock : x.has('barricade') ? Math.floor(c.playerBlock / 2) : 0;
+  c.playerBlock = Math.max(kept, Math.min(c.playerBlock, 5 * x.tal('ironReserve')), Math.min(c.playerBlock, c.cb.permBlock ?? 0));
+  c.tb = {};
+  c.ultUsedThisTurn = false;
+  if (c.turn > 1 && c.skillCd > 0) c.skillCd--;
+  if (x.tal('corrosive') && c.enemy.poison > 0 && c.enemy.block > 0) c.enemy.block = Math.max(0, c.enemy.block - c.enemy.poison * x.tal('corrosive'));
+  if ((c.enemy.chill ?? 0) >= 6) run.counters.frostTurns = (run.counters.frostTurns ?? 0) + 1;
   if (c.playerPoison > 0) {
     run.hp -= c.playerPoison;
     x.emit({ kind: 'popup', text: `-${fmt(c.playerPoison)} GIFT`, tone: 'poison', target: 'player' });
     c.playerPoison--;
     if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Gift');
   }
-  c.locks = Math.max(0, 1 + (x.has('clamp') ? 1 : 0) - blightStacks(run, 'sealed'));
-  c.nudges = Math.max(0, 1 + (x.has('gear') ? 1 : 0) - blightStacks(run, 'rusted'));
-  c.respins = Math.max(0, 1 + (x.has('secondWind') ? 1 : 0) + (x.has('chronos') ? 1 : 0) - blightStacks(run, 'hexed'));
+  const first = c.turn === 1;
+  const perp = x.has('perpetuum') ? 2 : 0;
+  const adren = x.tal('adrenaline') && run.hp < run.maxHp * 0.3 ? 1 : 0;
+  c.locks = Math.max(0, 1 + (x.has('clamp') ? 1 : 0) + perp + (first && x.node('M2') ? 1 : 0) - blightStacks(run, 'sealed'));
+  c.nudges = Math.max(0, 1 + (x.has('gear') ? 1 : 0) + perp + adren + (first && x.node('M1') ? 1 : 0) + (c.cb.nextNudge ?? 0) - blightStacks(run, 'rusted'));
+  c.respins = Math.max(0, 1 + (x.has('secondWind') ? 1 : 0) + (x.has('chronos') ? 1 : 0) + perp + adren + (x.node('M8') ? 1 : 0) - blightStacks(run, 'hexed'));
+  c.cb.nextNudge = 0;
   c.fired = false;
   c.bonusFires = 0;
   c.bonusCap = 2 + (x.has('echo') ? 2 : 0) + (x.has('chronos') ? 1 : 0);
   c.turnMult = 1;
   rollDice(x, c);
+  if (x.tal('pairBonus')) {
+    const kinds = c.dice.map((d) => `${d.face.kind}${d.face.v}`);
+    if (new Set(kinds).size < kinds.length) {
+      c.respins++;
+      x.emit({ kind: 'popup', text: 'PASCH! +1 NACHDREH', tone: 'heal', target: 'center' });
+    }
+  }
   spinReels(x, c, true);
 }
 
-function heal(x: Ctx, v: number) {
+function heal(x: Ctx, v: number): number {
   const run = x.run;
   const before = run.hp;
   run.hp = Math.min(run.maxHp, run.hp + v);
   if (run.hp > before) x.emit({ kind: 'popup', text: `+${fmt(run.hp - before)} LP`, tone: 'heal', target: 'player' });
+  const over = Math.max(0, before + v - run.maxHp);
+  const c = run.combat;
+  if (over > 0 && c && x.has('bloodChalice')) {
+    c.playerBlock = safe(c.playerBlock + over);
+    c.cb.permBlock = safe((c.cb.permBlock ?? 0) + over);
+    x.emit({ kind: 'popup', text: `KELCH +${fmt(over)} BLK`, tone: 'block', target: 'player' });
+  }
+  return run.hp - before;
 }
 
 function gainGold(x: Ctx, v: number) {
@@ -762,22 +1056,37 @@ function dealToEnemy(x: Ctx, dmg: number, pierce: number, count = 1): number {
 }
 
 function useDie(x: Ctx, index: number) {
-  const run = x.run;
   const c = combat(x);
   const d = c.dice[index];
-  if (!d || d.used) invalid();
+  if (!d || d.used || c.pendingTarget) invalid();
   d.used = true;
-  const v = d.face.v;
+  const pip = x.tal('extraPip');
+  const face: Face = pip && d.face.v > 0 ? { ...d.face, v: d.face.v + (d.face.kind === 'xmult' ? 5 * pip : d.face.kind === 'skull' ? 0 : pip) } : d.face;
+  if (x.tal('quickRoll') && !c.tb.firstDie) {
+    c.tb.firstDie = 1;
+    c.playerBlock += 3 * x.tal('quickRoll');
+  }
+  chargeUlt(x, ULT_GAIN.die);
+  c.lastDie = { ...face };
+  applyFace(x, face, index);
+}
+
+/** Wendet eine Würfelseite an (direkt genutzt oder per Konstellation kopiert). */
+function applyFace(x: Ctx, face: Face, index: number) {
+  const run = x.run;
+  const c = run.combat!;
+  const v = face.v;
   const pm = playerMult(run, c);
+  const k4 = x.node('K4') ? 1 : 0;
   const pop = (text: string, tone: FxEvent['tone'], target: FxEvent['target'] = 'center') => x.emit({ kind: 'popup', text, tone, target });
-  switch (d.face.kind) {
+  switch (face.kind) {
     case 'atk': {
       const dealt = dealToEnemy(x, safe(Math.round((v + (x.has('loaded') ? 2 : 0)) * pm)), 0);
       pop(`-${fmt(dealt)}`, 'dmg', 'enemy');
       break;
     }
     case 'fire': {
-      const dealt = dealToEnemy(x, safe(Math.round(v * pm)), 1);
+      const dealt = dealToEnemy(x, safe(Math.round(v * pm * (c.tb.fireX2 ? 2 : 1))), 1);
       pop(`-${fmt(dealt)} FEUER`, 'dmg', 'enemy');
       break;
     }
@@ -800,12 +1109,12 @@ function useDie(x: Ctx, index: number) {
       pop('+7 G', 'gold', 'player');
       break;
     case 'poison':
-      c.enemy.poison += v;
-      pop(`+${v} GIFT`, 'poison', 'enemy');
+      c.enemy.poison += v + k4;
+      pop(`+${v + k4} GIFT`, 'poison', 'enemy');
       break;
     case 'bleed':
-      c.enemy.bleed += v;
-      pop(`+${v} BLUT`, 'dmg', 'enemy');
+      c.enemy.bleed += v + k4;
+      pop(`+${v + k4} BLUT`, 'dmg', 'enemy');
       break;
     case 'heal':
       heal(x, v);
@@ -840,9 +1149,9 @@ function useDie(x: Ctx, index: number) {
       pop('NEUWURF!', 'info');
       break;
     case 'bomb': {
-      const dealt = dealToEnemy(x, safe(Math.round(v * pm)), 1);
+      const dealt = dealToEnemy(x, safe(Math.round(v * pm * (c.tb.fireX2 ? 2 : 1))), 1);
       pop(`BUMM -${fmt(dealt)}`, 'dmg', 'enemy');
-      if (!x.has('blastShield')) {
+      if (!x.has('blastShield') && setTier(run, 'fire') < 2) {
         run.hp -= 1;
         pop('-1 LP', 'hurt', 'player');
         if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Eigene Explosion');
@@ -930,10 +1239,15 @@ function slotDie(x: Ctx, index: number, reel: number) {
   const d = c.dice[index];
   const r = c.reels[reel];
   const sym = d ? FACE_INFO[d.face.kind].slot : null;
-  if (!d || d.used || !r || !sym || c.fired) invalid();
+  if (!d || d.used || !r || !sym || c.fired || c.pendingTarget) invalid();
   d.used = true;
   r.forced = sym;
-  if (d.face.kind === 'infuse' || x.has('infuser')) {
+  c.tb[`slot${reel}`] = 1;
+  chargeUlt(x, ULT_GAIN.die);
+  c.lastDie = { ...d.face };
+  const k3 = x.node('K3') && !c.cb.k3;
+  if (k3) c.cb.k3 = 1;
+  if (d.face.kind === 'infuse' || x.has('infuser') || k3) {
     run.reels[reel].strip.push(sym);
     c.strips[reel].push(sym);
     x.emit({ kind: 'popup', text: `INFUNDIERT! +${SYMBOLS[sym].name.toUpperCase()}`, tone: 'mult', target: 'center' });
@@ -942,14 +1256,74 @@ function slotDie(x: Ctx, index: number, reel: number) {
   }
 }
 
+/** Modifikatoren der aktuellen Auslösung aus Talenten, Sets, Lizenz und Zug-Buffs. */
+function payMods(x: Ctx, c: Combat): PayMods {
+  const run = x.run;
+  const tb = c.tb;
+  const tier = (k: SetId) => setTier(run, k);
+  const chill = (c.enemy.chill ?? 0) > 0;
+  const bonus = c.reels.map((r, i) => (tb[`slot${i}`] ? 2 * x.tal('heavyDie') : 0) + (r.locked ? x.tal('magnetism') : 0));
+  return {
+    fireX2: !!tb.fireX2,
+    boltHits: (tb.boltHit ?? 0) + (tier('storm') >= 2 ? 1 : 0),
+    boltAdd: chill ? 3 * x.tal('supercond') : 0,
+    boltMul: chill && tier('storm') >= 3 ? 1.5 : 1,
+    boltChill: tier('storm') >= 1 ? 1 : 0,
+    comboBonus: tb.combo ?? 0,
+    skullPct: tb.knell ? 15 : undefined,
+    gemBase: (x.tal('caratCut') ? 0.35 : SYMBOL_BASE.gem) + (tier('gold') >= 2 ? 0.1 : 0),
+    flameAdd: tier('fire') >= 1 ? 2 : 0,
+    poisonAdd: tier('poison') >= 1 ? 1 : 0,
+    noBombSelf: tier('fire') >= 2,
+    trueMul: (1 + 0.25 * x.tal('heatwave')) * (tier('fire') >= 3 ? 1.5 : 1),
+    trueAdd: x.node('K6') ? 2 : 0,
+    barrageHits: tier('blade') >= 2 ? 1 : 0,
+    firstDaggerX2: x.tal('assassinate') > 0 && !c.cb.daggerChain,
+    doubleStab: x.tal('doubleStab') > 0,
+    vortexAdd: 0.5 * x.tal('virulence'),
+    fourLeaf: x.tal('fourLeaf'),
+    riskRoll: x.tal('riskRoll'),
+    nearMiss: x.tal('nearMiss') > 0,
+    goldRush: x.tal('goldRush'),
+    prism: x.tal('prismSight') > 0,
+    blankBlock: x.node('S6') ? 2 : 0,
+    extraMultPerSym: tb.crownRain ? 0.25 : 0,
+    heartAdd: x.node('K5') ? 1 : 0,
+    bonus: bonus.some((v) => v > 0) ? bonus : undefined,
+  };
+}
+
 function fire(x: Ctx) {
   const run = x.run;
   const c = combat(x);
-  if (c.fired) invalid();
+  if (c.fired || c.pendingTarget) invalid();
   const syms = c.reels.map((_, i) => visibleSym(c, i));
   const res = resolvePayline(syms, {
-    relics: run.relics, edge: c.edge, power: c.power, symLevels: run.symLevels, enemyMaxHp: c.enemy.maxHp, pmult: playerMult(run, c),
+    relics: effectiveRelics(run.relics), edge: c.edge, power: c.power, symLevels: run.symLevels, enemyMaxHp: c.enemy.maxHp, pmult: playerMult(run, c),
+    mods: payMods(x, c),
   });
+  // Talente/Lizenz rund um Status
+  const k4 = x.node('K4') ? 1 : 0;
+  if (res.poison > 0) res.poison += k4;
+  if (res.bleed > 0) res.bleed += k4;
+  const barrage = res.hits.filter((h) => h.src === 'barrage').reduce((n, h) => n + h.count, 0);
+  if (barrage > 0 && x.tal('jagged')) res.bleed += barrage * x.tal('jagged');
+  const allHits = res.hits.reduce((n, h) => n + h.count, 0);
+  if (x.tal('snakebite') && allHits > 0) {
+    const cnt = (c.cb.snake ?? 0) + allHits;
+    res.poison += Math.floor(cnt / 3) * 2 * x.tal('snakebite');
+    c.cb.snake = cnt % 3;
+  }
+  if (x.tal('chainBolt')) {
+    for (const h of res.hits) {
+      if (h.src !== 'bolt') continue;
+      let extra = 0;
+      for (let k = 0; k < h.count; k++) if (x.rnd() < 0.25 * x.tal('chainBolt')) extra++;
+      h.count += extra;
+    }
+  }
+  if (res.flameChain && x.tal('pyromania')) res.respins += x.tal('pyromania');
+  if (res.bleed > 0 && setTier(run, 'blade') >= 3) res.edge += Math.ceil(res.bleed / 3);
   // statuses first so this fire's daggers already profit from fresh Bleed
   c.enemy.poison = safe(Math.round((c.enemy.poison + res.poison) * res.statusMult));
   c.enemy.bleed = safe(Math.round((c.enemy.bleed + res.bleed) * res.statusMult));
@@ -958,13 +1332,20 @@ function fire(x: Ctx) {
     x.emit({ kind: 'popup', text: `+${res.chill} FROST`, tone: 'block', target: 'enemy' });
   }
   const hits = res.hits.map((h) => ({ ...h, dmg: safe(h.dmg + c.enemy.bleed) }));
+  let critBoost = res.crits > 0 && x.node('K2') ? 1.15 : 1;
+  if (res.maxChain >= 5 && x.node('K7')) {
+    critBoost *= 2;
+    x.emit({ kind: 'popup', text: 'DOPPELSCHLAG!', tone: 'crit', target: 'center', big: true });
+  }
+  if (critBoost !== 1) for (const h of hits) h.dmg = safe(Math.round(h.dmg * critBoost));
   // ---- ring rail: left-to-right on the damage pool of this fire
   const hitCount = hits.reduce((n, h) => n + h.count, 0) + (res.trueDmg > 0 ? 1 : 0);
-  const base = safe(hits.reduce((n, h) => n + h.dmg * h.count, 0) + res.trueDmg);
-  let trueDmg = res.trueDmg;
+  let trueDmg = safe(Math.round(res.trueDmg * critBoost));
+  const base = safe(hits.reduce((n, h) => n + h.dmg * h.count, 0) + trueDmg);
   let ringBonus = 0;
   let rr0 = 0;
   let cascade = 0;
+  let ringFactor = 1;
   if (run.rings.length > 0) {
     const uniq = new Set(run.reels.flatMap((r) => r.strip).filter((s2) => s2 !== 'blank')).size;
     const rr = applyRings(run.rings, {
@@ -985,11 +1366,15 @@ function fire(x: Ctx) {
       power: c.power,
       rand: x.rnd(),
       ringSlots: run.ringSlots,
+      focus: x.tal('focusSlot') ? Math.floor((run.rings.length - 1) / 2) : undefined,
+      leftBoost: 0.2 * x.tal('ringmaster'),
+      resonance: x.tal('resonance') > 0,
     }, base, hitCount);
     if (rr.selfHeal > 0) heal(x, rr.selfHeal);
     rr.triggers.forEach((t, k) => x.emit({ kind: 'ring', ring: t.index, text: t.text, delay: k * 200 }));
     run.stats.ringsTriggered += rr.triggers.length;
     cascade = Math.min(8, rr.triggers.length) * 200;
+    ringFactor = rr.factor;
     if (base > 0) {
       for (const h of hits) h.dmg = safe(Math.round(h.dmg * rr.factor));
       trueDmg = safe(Math.round(trueDmg * rr.factor));
@@ -1012,7 +1397,26 @@ function fire(x: Ctx) {
   if (trueDmg > 0) total = safe(total + dealToEnemy(x, trueDmg, 1));
   if (ringBonus > 0) total = safe(total + dealToEnemy(x, ringBonus, 0));
   if (res.moonBlock > 0 && x.has('eclipse')) total = safe(total + dealToEnemy(x, res.moonBlock, 1));
-  const selfDmg = res.selfDmg + blightStacks(run, 'thorny');
+  if (x.tal('iceShards') && (c.enemy.chill ?? 0) >= 6 && !c.tb.shards) {
+    c.tb.shards = 1;
+    const d = dealToEnemy(x, safe(Math.round(15 * playerMult(run, c))), 1);
+    total = safe(total + d);
+    x.emit({ kind: 'popup', text: `EISSPLITTER -${fmt(d)}`, tone: 'block', target: 'enemy' });
+  }
+  if (x.has('eternalWinter') && (c.enemy.chill ?? 0) >= 9 && c.enemy.hp > 0 && c.enemy.hp < c.enemy.maxHp * 0.2) {
+    total = safe(total + c.enemy.hp);
+    c.enemy.hp = 0;
+    x.emit({ kind: 'popup', text: 'EWIGER WINTER: HINGERICHTET!', tone: 'block', target: 'center', big: true });
+  }
+  // Selbstschaden (Bomben, Dornig)
+  let bombSelf = res.selfDmg;
+  if (bombSelf > 0 && x.tal('dudGuard')) {
+    let saved = 0;
+    for (let k = 0; k < bombSelf; k++) if (x.rnd() < 0.5) saved++;
+    bombSelf -= saved;
+  }
+  let selfDmg = bombSelf + blightStacks(run, 'thorny');
+  if (selfDmg > 0 && x.node('S1')) selfDmg = Math.max(1, selfDmg - 1);
   if (selfDmg > 0) {
     run.hp -= selfDmg;
     x.emit({ kind: 'popup', text: `-${selfDmg} LP`, tone: 'hurt', target: 'player' });
@@ -1026,10 +1430,27 @@ function fire(x: Ctx) {
   if (res.edgeConsumed > 0 && x.has('midas')) gainGold(x, res.edgeConsumed);
   c.playerBlock = safe(c.playerBlock + res.block);
   if (res.gold) gainGold(x, res.gold);
-  if (res.heal) heal(x, res.heal);
+  if (res.heal) run.counters.symHeal = (run.counters.symHeal ?? 0) + heal(x, res.heal);
   c.respins += res.respins;
   c.nudges += res.nudges;
   c.bonusCap += res.bonusCapAdd;
+  // Zähler für Evolutionen, XP und Talente
+  const cn = run.counters;
+  c.tb.bombs = (c.tb.bombs ?? 0) + res.bombs;
+  c.cb.bombChains = (c.cb.bombChains ?? 0) + res.bombChains;
+  if (res.daggerChain) c.cb.daggerChain = 1;
+  if (res.maxChain >= 4) c.cb.xp = (c.cb.xp ?? 0) + 5;
+  cn.jackpots = (cn.jackpots ?? 0) + res.jackpots;
+  cn.maxEdge = Math.max(cn.maxEdge ?? 0, c.edge, res.edgeConsumed);
+  cn.maxPoison = Math.max(cn.maxPoison ?? 0, c.enemy.poison);
+  cn.maxPower = Math.max(cn.maxPower ?? 0, c.power);
+  cn.maxBombChains = Math.max(cn.maxBombChains ?? 0, c.cb.bombChains);
+  if (c.tb.redBet && res.maxChain >= 3) {
+    c.tb.redBet = 0;
+    gainGold(x, 20);
+    x.emit({ kind: 'popup', text: 'ROT GEWINNT! +20 G', tone: 'gold', target: 'center', big: true });
+  }
+  if (res.mult * ringFactor > 10 && x.tal('overload')) heal(x, 5);
   run.stats.highestCombo = Math.max(run.stats.highestCombo, res.maxChain);
   run.stats.highestHit = Math.max(run.stats.highestHit, total);
   run.stats.highestMult = Math.max(run.stats.highestMult, res.mult);
@@ -1045,11 +1466,27 @@ function fire(x: Ctx) {
     if (x.has('bell')) heal(x, 4);
     if (x.has('ascendant')) run.permMult = safe(run.permMult * 1.05 ** res.crits);
     growRings(x, 'infinity', 0.25 * res.crits);
+    chargeUlt(x, ULT_GAIN.crit);
+    if (x.tal('luckyStreak')) c.cb.nextNudge = (c.cb.nextNudge ?? 0) + x.tal('luckyStreak');
+    if (x.node('M5') && !c.tb.m5) {
+      c.tb.m5 = 1;
+      c.nudges++;
+    }
+    if (x.tal('stardust')) {
+      cn.critBursts = (cn.critBursts ?? 0) + 1;
+      if (cn.critBursts % 2 === 0) {
+        run.permMult = safe(run.permMult * (1 + 0.05 * x.tal('stardust')));
+        x.emit({ kind: 'popup', text: 'STERNENSTAUB', tone: 'mult', target: 'player' });
+      }
+    }
   }
   if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', rr0 > 0 ? 'Blutpakt' : 'Eigene Explosion');
   c.log.unshift(`${syms.join(' ')} → ${fmt(total)} Schaden`);
   c.log.length = Math.min(c.log.length, 6);
-  c.reels.forEach((r) => (r.forced = null));
+  c.reels.forEach((r, i) => {
+    r.forced = null;
+    delete c.tb[`slot${i}`];
+  });
   if (checkEnemyDeath(x)) return;
   if (res.crits > 0 && c.bonusFires < c.bonusCap) {
     c.bonusFires++;
@@ -1059,26 +1496,58 @@ function fire(x: Ctx) {
   }
 }
 
+/** Gratis-Auslösung durch eine Ult: verbraucht nicht die normale Auslösung des Zuges. */
+function freeFire(x: Ctx) {
+  const c = x.run.combat!;
+  const wasFired = c.fired;
+  const pending = c.pendingTarget;
+  c.fired = false;
+  c.pendingTarget = undefined;
+  fire(x);
+  const run = x.s.run;
+  if (!run || run.screen !== 'combat' || !run.combat) return;
+  run.combat.pendingTarget = pending;
+  if (wasFired) run.combat.fired = true;
+}
+
+function chargeUlt(x: Ctx, v: number) {
+  const c = x.run.combat;
+  if (!c) return;
+  const before = c.ultCharge;
+  c.ultCharge = Math.min(ULT_MAX, c.ultCharge + v);
+  if (before < ULT_MAX && c.ultCharge >= ULT_MAX) x.emit({ kind: 'popup', text: 'ULTIMATIVE BEREIT!', tone: 'crit', target: 'player', big: true });
+}
+
 function checkEnemyDeath(x: Ctx): boolean {
   const run = x.run;
   const c = run.combat;
   if (!c || c.enemy.hp > 0) return false;
   c.enemy.hp = 0;
+  const kind = c.enemy.kind;
   run.stats.enemiesKilled++;
-  if (c.enemy.kind === 'boss') run.stats.bossesKilled++;
+  if (kind === 'boss') run.stats.bossesKilled++;
   x.emit({ kind: 'shake', big: true });
   x.emit({ kind: 'popup', text: 'K.O.!', tone: 'crit', target: 'enemy', big: true });
-  const g = c.enemy.kind === 'boss' ? 60 + run.floor * 2 : c.enemy.kind === 'elite' ? 30 + run.floor * 2 : 12 + run.floor * 2 + x.int(6);
+  if (x.tal('bloodFountain') && c.enemy.bleed > 0) heal(x, Math.ceil(c.enemy.bleed / 2));
+  let g = kind === 'boss' ? 60 + run.floor * 2 : kind === 'elite' ? 30 + run.floor * 2 : 12 + run.floor * 2 + x.int(6);
+  g = Math.round(g * Math.max(0.2, 1 - 0.2 * blightStacks(run, 'greedy')));
+  g += (x.node('T4') ? 2 : 0) + (kind === 'elite' && x.node('S2') ? 10 : 0) + (setTier(run, 'gold') >= 1 ? 5 : 0);
   const glass = run.rings.findIndex((r) => r.key === 'glass');
-  if (glass >= 0 && x.rnd() < 0.15) {
+  const focus = x.tal('focusSlot') ? Math.floor((run.rings.length - 1) / 2) : -1;
+  if (glass >= 0 && glass !== focus && x.rnd() < 0.15) {
     run.rings.splice(glass, 1);
     x.emit({ kind: 'popup', text: 'GLASKANONE ZERBROCHEN!', tone: 'hurt', target: 'center', big: true });
-  }
-  const freePack: PackKind = c.enemy.kind === 'boss' ? 'relic' : c.enemy.kind === 'elite' ? 'mythic' : x.rnd() < 0.5 ? 'dice' : 'reel';
-  run.reward = { gold: Math.round(g * Math.max(0.2, 1 - 0.2 * blightStacks(run, 'greedy'))), freePack };
+  } else if (glass >= 0) run.counters.glassWins = (run.counters.glassWins ?? 0) + 1;
+  const freePack: PackKind = kind === 'boss' ? 'relic' : kind === 'elite' ? 'mythic' : x.rnd() < 0.5 ? 'dice' : 'reel';
+  run.reward = { gold: g, freePack };
   growRings(x, 'bountyRing', 0.1);
-  if (c.enemy.kind === 'boss') growRings(x, 'eternity', 0.5);
+  if (kind === 'boss') growRings(x, 'eternity', 0.5);
+  // Ult-Ladung mitnehmen, Kraft für den Galaxien-Atlas merken
+  run.ultBank = Math.min(ULT_MAX, c.ultCharge + ULT_GAIN.kill);
+  run.counters.lastPower = c.power;
+  gainXp(x, xpForKill(run.floor, kind) + (c.cb.xp ?? 0), kind === 'elite' && x.tal('impostor') ? 1 : 0);
   run.screen = 'reward';
+  checkEvolutions(x);
   return true;
 }
 
@@ -1091,13 +1560,23 @@ function endTurn(x: Ctx) {
   }
   const e = c.enemy;
   if (c.playerWeak > 0) c.playerWeak--;
+  if (x.tal('spikedArmor') && c.playerBlock > 0) {
+    const d = dealToEnemy(x, Math.round(c.playerBlock * 0.3 * x.tal('spikedArmor')), 0);
+    if (d > 0) x.emit({ kind: 'popup', text: `STACHELN -${fmt(d)}`, tone: 'dmg', target: 'enemy' });
+    if (checkEnemyDeath(x)) return;
+  }
+  if (x.tal('afterburn') && c.tb.bombs) {
+    const d = dealToEnemy(x, safe(Math.round(2 * x.tal('afterburn') * c.tb.bombs * playerMult(run, c))), 1);
+    x.emit({ kind: 'popup', text: `NACHBRENNER -${fmt(d)}`, tone: 'dmg', target: 'enemy' });
+    if (checkEnemyDeath(x)) return;
+  }
   if (e.poison > 0) {
-    const ticks = x.has('catalyst') ? 2 : 1;
-    const dmg = safe(e.poison * ticks);
+    const ticks = (x.has('catalyst') ? 2 : 1) * (x.has('basiliskHeart') ? 1.5 : 1) * (e.kind === 'boss' && setTier(run, 'poison') >= 2 ? 2 : 1);
+    const dmg = safe(Math.round(e.poison * ticks));
     e.hp = safe(e.hp - dmg);
     run.stats.damageDealt = safe(run.stats.damageDealt + dmg);
     x.emit({ kind: 'popup', text: `-${fmt(dmg)} GIFT`, tone: 'poison', target: 'enemy' });
-    e.poison = Math.max(0, e.poison - 1);
+    if (!x.has('basiliskHeart')) e.poison = Math.max(0, e.poison - 1);
     if (checkEnemyDeath(x)) return;
   }
   if (e.bleed > 0 && !x.has('hemorrhage')) e.bleed--;
@@ -1105,14 +1584,26 @@ function endTurn(x: Ctx) {
   e.block = 0;
   const regen = blightStacks(run, 'regen');
   if (regen > 0) e.hp = Math.min(e.maxHp, safe(e.hp + Math.round(e.maxHp * 0.03 * regen)));
-  const intent = e.intents[e.intentIdx];
+  const frozen = (e.frozen ?? 0) > 0;
+  const intent: Intent = frozen ? { type: 'block', v: 0 } : e.intents[e.intentIdx];
+  if (frozen) {
+    e.frozen = (e.frozen ?? 1) - 1;
+    x.emit({ kind: 'popup', text: 'EINGEFROREN!', tone: 'block', target: 'enemy', big: true });
+  }
   const player = { hp: run.hp, block: c.playerBlock };
   const attack = (v: number, hits: number) => {
-    const per = Math.round(intentDamage(e, v, run.ascension) * Math.max(0.4, 1 - 0.1 * chill));
+    let per = Math.round(intentDamage(e, v, run.ascension) * Math.max(0.4, 1 - 0.1 * chill) * (e.poison >= 15 && setTier(run, 'poison') >= 3 ? 0.75 : 1));
+    if (x.tal('bribe') && !c.cb.bribed && per * hits >= 10 && run.gold >= 20) {
+      c.cb.bribed = 1;
+      run.gold -= 20;
+      per = Math.ceil(per / 2);
+      x.emit({ kind: 'popup', text: 'BESTOCHEN! −20 G', tone: 'gold', target: 'player' });
+    }
     e.charged = false;
     const blockBefore = player.block;
     const total = applyHit(player, per, 0, hits);
     const blocked = Math.min(blockBefore, per * hits);
+    if (blocked > 0 && x.tal('shieldBash')) c.power += x.tal('shieldBash');
     if (blocked > 0 && x.has('thornMail')) {
       const back = dealToEnemy(x, Math.round(blocked / 2), 1);
       x.emit({ kind: 'popup', text: `DORNEN -${fmt(back)}`, tone: 'dmg', target: 'enemy' });
@@ -1129,7 +1620,7 @@ function endTurn(x: Ctx) {
       attack(intent.v, intent.hits + (intent.hits > 1 ? blightStacks(run, 'frenzied') : 0));
       break;
     case 'block':
-      e.block += blockAmt(intent.v);
+      if (intent.v > 0) e.block += blockAmt(intent.v);
       break;
     case 'attackBlock':
       attack(intent.v, 1);
@@ -1162,23 +1653,40 @@ function endTurn(x: Ctx) {
   }
   run.hp = player.hp;
   c.playerBlock = player.block;
-  if (chill > 0 && !x.has('glacier')) e.chill = chill - 1;
+  if (chill > 0 && !x.has('glacier') && !(x.tal('permafrost') && c.turn % 2 === 1)) e.chill = chill - 1;
   if (checkEnemyDeath(x)) return;
-  e.intentIdx = (e.intentIdx + 1) % e.intents.length;
+  if (!frozen) e.intentIdx = (e.intentIdx + 1) % e.intents.length;
   if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', e.name);
   startPlayerTurn(x);
 }
 
 function goTo(x: Ctx, screen: Run['screen']) {
   const run = x.run;
-  if (screen === 'shop') run.shop = makeShop(x);
+  if (screen === 'shop') {
+    run.shop = makeShop(x);
+    if (setTier(run, 'gold') >= 3) {
+      const i = Math.min(30, Math.floor(run.gold * 0.1));
+      if (i > 0) {
+        gainGold(x, i);
+        x.emit({ kind: 'popup', text: `LADENZINS +${i} G`, tone: 'gold', target: 'center' });
+      }
+    }
+  }
   run.screen = screen;
+  checkEvolutions(x);
 }
 
 function collectReward(x: Ctx) {
   const run = x.run;
   if (run.screen !== 'reward' || !run.reward) invalid();
   gainGold(x, run.reward.gold);
+  if (x.tal('compound')) {
+    const i = Math.min(30, Math.floor(run.gold * 0.05 * x.tal('compound')));
+    if (i > 0) {
+      gainGold(x, i);
+      x.emit({ kind: 'popup', text: `ZINSESZINS +${i} G`, tone: 'gold', target: 'center' });
+    }
+  }
   if (x.has('piggyBank')) {
     const interest = Math.min(25, Math.floor(run.gold * 0.1));
     if (interest > 0) {
@@ -1193,6 +1701,7 @@ function collectReward(x: Ctx) {
   const next = wasBoss ? 'bossCleared' : 'crossroads';
   if (pack) {
     openPack(x, pack, next);
+    if (wasBoss && x.node('S7')) run.flags.devilPact = true;
     if (run.pack && run.pack.options.length > 0) return;
   }
   goTo(x, next);
@@ -1203,7 +1712,11 @@ function finishRun(x: Ctx, result: RunSummary['result'], killedBy: string | null
   const run = x.run;
   if (result === 'death') run.hp = Math.max(0, run.hp);
   const score = computeScore(run);
-  const shards = shardsFor(score, run.ascension, result);
+  const ms = masteryOf(s.meta, run.archetype);
+  const shards = Math.floor(shardsFor(score, run.ascension, result) * (1 + (x.node('S4') ? 0.1 : 0) + (ms.lv >= 5 ? 0.05 : 0)));
+  const mxp = Math.floor(score / 3);
+  const nxp = ms.xp + mxp;
+  s.meta.heroMastery[run.archetype] = { ...ms, xp: nxp, lv: masteryLevel(nxp) };
   let ascUnlocked: number | null = null;
   if (result !== 'death' && run.ascension === s.meta.maxAscension && s.meta.maxAscension < 10) {
     s.meta.maxAscension++;
@@ -1216,8 +1729,9 @@ function finishRun(x: Ctx, result: RunSummary['result'], killedBy: string | null
   if (result !== 'death') s.meta.prestiges++;
   run.summary = {
     result, floor: run.floor, score, shards, ascensionUnlocked: ascUnlocked, stats: { ...run.stats },
-    archetype: run.archetype, ascension: run.ascension, killedBy, endless: run.endless,
+    archetype: run.archetype, ascension: run.ascension, killedBy, endless: run.endless, masteryXp: mxp,
   };
+  run.levelUp = null;
   run.combat = null;
   run.pending = null;
   run.pack = null;
@@ -1228,8 +1742,16 @@ function finishRun(x: Ctx, result: RunSummary['result'], killedBy: string | null
 
 const BASE_PRICES: Record<ShopItem['id'], number> = {
   dicePack: 35, reelPack: 30, relicPack: 75, ringPack: 60, upgradeDie: 45, removeSymbol: 35, heal: 25, newDie: 90,
-  ringSlot: 80, pedestal1: 0, pedestal2: 0,
+  ringSlot: 80, pedestal1: 0, pedestal2: 0, cleanse: 40,
 };
+
+export function shopRerollPrice(run: Run) {
+  return Math.round(10 * (1 + 0.03 * Math.min(run.floor, 60)) * (1 + 0.5 * (run.counters.shopRerolled ?? 0)));
+}
+
+function sellValue(x: Ctx, key: string) {
+  return x.node('T5') ? Math.floor(RING_PRICE[RINGS[key].rarity] * 0.75) : ringSellValue(key);
+}
 
 function makeShop(x: Ctx): ShopItem[] {
   const run = x.run;
@@ -1237,8 +1759,12 @@ function makeShop(x: Ctx): ShopItem[] {
   const ids: ShopItem['id'][] = ['dicePack', 'reelPack', 'relicPack', 'ringPack', 'upgradeDie', 'removeSymbol', 'heal'];
   if (run.dice.length < 4) ids.push('newDie');
   if (run.ringSlots < MAX_RING_SLOTS) ids.push('ringSlot');
+  if (x.node('S3') && run.blights.length > 0) ids.push('cleanse');
+  const smith = x.tal('smithing') ? 0.8 : 1;
   const items: ShopItem[] = ids.map((id) => ({
-    id, price: Math.round(BASE_PRICES[id] * m * (id === 'ringSlot' ? 1 + 0.6 * (run.ringSlots - 4) : 1)), sold: false,
+    id,
+    price: id === 'cleanse' ? 40 : Math.round(BASE_PRICES[id] * m * (id === 'ringSlot' ? 1 + 0.6 * (run.ringSlots - 4) : 1) * (id === 'ringPack' ? smith : 1)),
+    sold: false,
   }));
   // ring pedestal: two rings for direct sale
   const owned = new Set(run.rings.map((r) => r.key));
@@ -1247,7 +1773,7 @@ function makeShop(x: Ctx): ShopItem[] {
     const k = pickRing(x, [...owned, ...picks]);
     if (k) picks.push(k);
   }
-  picks.forEach((k, i) => items.push({ id: i === 0 ? 'pedestal1' : 'pedestal2', ring: k, price: Math.round(RING_PRICE[RINGS[k].rarity] * m), sold: false }));
+  picks.forEach((k, i) => items.push({ id: i === 0 ? 'pedestal1' : 'pedestal2', ring: k, price: Math.round(RING_PRICE[RINGS[k].rarity] * m * smith), sold: false }));
   return items;
 }
 
@@ -1299,6 +1825,13 @@ function buy(x: Ctx, id: ShopItem['id']) {
     case 'removeSymbol':
       run.pending = { kind: 'removeSymbol' };
       return;
+    case 'cleanse': {
+      if (run.blights.length === 0) invalid();
+      charge(x, id);
+      const b = run.blights.splice(x.int(run.blights.length), 1)[0];
+      x.emit({ kind: 'popup', text: `FLUCH ENTFERNT: ${BLIGHTS[b].name.toUpperCase()}`, tone: 'heal', target: 'center', big: true });
+      return;
+    }
   }
 }
 
@@ -1306,7 +1839,8 @@ const fc = (kind: Face['kind'], v: number): Face => ({ kind, v });
 
 function pickRelic(x: Ctx, pool: string[], minRarity: number): string | null {
   const tier = x.s.meta.packTier;
-  const weights = [55, 30, tier >= 1 || minRarity >= 2 ? 12 : 0, tier >= 2 || minRarity >= 2 ? 4 : 0];
+  const t = 1 + 0.15 * x.tal('treasure');
+  const weights = [55, 30 * t, tier >= 1 || minRarity >= 2 ? 12 * t : 0, tier >= 2 || minRarity >= 2 ? 4 * t : 0];
   const avail = pool.filter((k) => RELICS[k].rarity >= minRarity && weights[RELICS[k].rarity] > 0);
   if (avail.length === 0) return pool.length ? x.pick(pool) : null;
   const total = avail.reduce((s, k) => s + weights[RELICS[k].rarity], 0);
@@ -1350,7 +1884,7 @@ function openPack(x: Ctx, kind: PackKind, ret: Run['screen']) {
     for (const r of picked) options.push({ kind: 'ring', ring: r });
   } else {
     const owned = new Set(run.relics);
-    let pool = Object.keys(RELICS).filter((k) => !owned.has(k));
+    let pool = Object.keys(RELICS).filter((k) => !owned.has(k) && !RELICS[k].evo && !evolvedFrom(run, k));
     if (run.reels.length >= 5) pool = pool.filter((k) => k !== 'fifthReel');
     const picked: string[] = [];
     if (kind === 'mythic') {
@@ -1392,11 +1926,24 @@ function pickOption(x: Ctx, index: number) {
   run.relics.push(o.relic);
   if (o.relic === 'fifthReel' && run.reels.length < 5) run.reels.push({ id: x.nid('r'), strip: [...run.reels[0].strip] });
   x.emit({ kind: 'popup', text: RELICS[o.relic].name.toUpperCase(), tone: 'crit', target: 'center', big: true });
+  if (run.flags.devilPact) {
+    // Teufelspakt: ein zweites Relikt aus derselben Truhe, kostet einen Fluch
+    run.flags.devilPact = false;
+    run.flags.devilSecond = true;
+    run.pack.options.splice(index, 1);
+    if (run.pack.options.length > 0) return;
+  } else if (run.flags.devilSecond) {
+    const b = x.pick(Object.keys(BLIGHTS));
+    run.blights.push(b);
+    x.emit({ kind: 'popup', text: `PAKT: FLUCH ${BLIGHTS[b].name.toUpperCase()}`, tone: 'hurt', target: 'center', big: true });
+  }
   finishPack(x);
 }
 
 function finishPack(x: Ctx) {
   const run = x.run;
+  run.flags.devilPact = false;
+  run.flags.devilSecond = false;
   run.pack = null;
   run.pending = null;
   goTo(x, run.packReturn);
@@ -1531,8 +2078,9 @@ function acquireRing(x: Ctx, key: string, fromPack: boolean): boolean {
 
 function pickRing(x: Ctx, exclude: string[]): string | null {
   const tier = x.s.meta.packTier;
-  const weights = [55, 30, tier >= 1 ? 12 : 4, tier >= 2 ? 4 : 1];
-  const avail = Object.keys(RINGS).filter((k) => !exclude.includes(k));
+  const t = 1 + 0.15 * x.tal('treasure');
+  const weights = [55, 30 * t, (tier >= 1 ? 12 : 4) * t, (tier >= 2 ? 4 : 1) * t];
+  const avail = Object.keys(RINGS).filter((k) => !exclude.includes(k) && !RINGS[k].evo && !evolvedFrom(x.run, k));
   if (avail.length === 0) return null;
   const total = avail.reduce((n, k) => n + weights[RINGS[k].rarity], 0);
   let r = x.rnd() * total;
@@ -1555,12 +2103,430 @@ function growRings(x: Ctx, key: string, amount: number) {
 function tryPhoenix(x: Ctx): boolean {
   const run = x.run;
   const i = run.rings.findIndex((r) => r.key === 'phoenix');
-  if (i < 0) return false;
+  if (i < 0) {
+    if (!x.node('S8') || run.flags.secondLife) return false;
+    run.flags.secondLife = true;
+    run.hp = 1;
+    x.emit({ kind: 'popup', text: 'ZWEITES LEBEN!', tone: 'heal', target: 'center', big: true });
+    return true;
+  }
   run.rings.splice(i, 1);
   run.hp = Math.ceil(run.maxHp * 0.5);
   x.emit({ kind: 'popup', text: 'PHÖNIX-WIEDERGEBURT!', tone: 'heal', target: 'center', big: true });
   x.emit({ kind: 'shake', big: true });
   return true;
+}
+
+// ================================================================ skills, ults, talents, evolutions
+
+/** Diese Fähigkeiten verändern Walzen/Nachdrehs und sind nach der Auslösung sinnlos. */
+const SKILL_NEEDS_UNFIRED = new Set<ArchetypeId>(['highroller', 'bellringer', 'locksmith', 'seer', 'bomber']);
+const ULT_NEEDS_UNFIRED = new Set<ArchetypeId>(['rogue', 'highroller', 'astronomer', 'jeweler', 'seer', 'locksmith']);
+
+/** Prüft, ob der Skill gerade einsetzbar ist (für Engine und UI). */
+export function skillUsable(run: Run): boolean {
+  const c = run.combat;
+  if (!c || run.screen !== 'combat' || c.pendingTarget || c.skillCd > 0) return false;
+  const sk = SKILLS[run.archetype];
+  if ((sk.goldCost ?? 0) > run.gold || (sk.hpCost ?? 0) >= run.hp) return false;
+  if (SKILL_NEEDS_UNFIRED.has(run.archetype) && c.fired) return false;
+  switch (run.archetype) {
+    case 'rogue':
+      return c.dice.some((d) => !d.used);
+    case 'jeweler':
+      return c.reels.some((_, i) => visibleSym(c, i) !== 'blank');
+    case 'alchemist':
+      return c.playerBlock > 0;
+    case 'astronomer':
+      return !!c.lastDie;
+    case 'necro':
+      return c.enemy.poison + c.enemy.bleed >= 4;
+    case 'bomber':
+      return c.reels.some((r) => !r.locked && !r.forced);
+    default:
+      return true;
+  }
+}
+
+export function ultUsable(run: Run): boolean {
+  const c = run.combat;
+  if (!c || run.screen !== 'combat' || c.pendingTarget || c.ultCharge < ULT_MAX || c.ultUsedThisTurn) return false;
+  return !(ULT_NEEDS_UNFIRED.has(run.archetype) && c.fired);
+}
+
+function useSkill(x: Ctx) {
+  const run = x.run;
+  const c = combat(x);
+  if (!skillUsable(run)) invalid();
+  const sk = SKILLS[run.archetype];
+  if (sk.target !== 'none') {
+    c.pendingTarget = sk.target;
+    return;
+  }
+  runSkill(x, -1);
+}
+
+function paySkill(x: Ctx) {
+  const run = x.run;
+  const c = run.combat!;
+  const sk = SKILLS[run.archetype];
+  if (sk.goldCost) run.gold -= sk.goldCost;
+  if (sk.hpCost) {
+    run.hp -= sk.hpCost;
+    x.emit({ kind: 'popup', text: `-${sk.hpCost} LP`, tone: 'hurt', target: 'player' });
+  }
+  c.skillCd = skillCooldown(x.s.meta, run);
+  c.pendingTarget = undefined;
+  c.targetReel = undefined;
+  x.emit({ kind: 'popup', text: sk.name.toUpperCase(), tone: 'info', target: 'player', big: true });
+}
+
+function runSkill(x: Ctx, idx: number) {
+  const run = x.run;
+  const c = run.combat!;
+  const e = c.enemy;
+  switch (run.archetype) {
+    case 'rogue': {
+      const d = c.dice[idx];
+      const die = d && !d.used ? run.dice.find((dd) => dd.id === d.dieId) : null;
+      if (!d || !die) invalid();
+      d.face = { ...die.faces.reduce((b, f0) => (faceScore(f0) > faceScore(b) ? f0 : b)) };
+      break;
+    }
+    case 'assassin':
+      c.edge += 3;
+      e.bleed = safe(e.bleed * 2);
+      break;
+    case 'highroller':
+      c.respins += 2;
+      c.tb.redBet = 1;
+      break;
+    case 'alchemist': {
+      const p = Math.round(c.playerBlock * 0.5) + (x.node('K4') ? 1 : 0);
+      e.poison = safe(e.poison + p);
+      c.playerBlock = 0;
+      x.emit({ kind: 'popup', text: `+${fmt(p)} GIFT`, tone: 'poison', target: 'enemy' });
+      break;
+    }
+    case 'paladin':
+      c.playerBlock = safe(c.playerBlock * 2);
+      c.tb.keepBlock = 1;
+      break;
+    case 'pyro':
+      c.tb.fireX2 = 1;
+      break;
+    case 'stormcaller':
+      e.chill = (e.chill ?? 0) + 2;
+      c.tb.boltHit = (c.tb.boltHit ?? 0) + 1;
+      break;
+    case 'astronomer':
+      paySkill(x);
+      applyFace(x, c.lastDie!, -1);
+      return;
+    case 'jeweler': {
+      const sym = c.reels[idx] ? visibleSym(c, idx) : 'blank';
+      if (sym === 'blank') invalid();
+      run.symLevels[sym] = (run.symLevels[sym] ?? 0) + 1;
+      x.emit({ kind: 'popup', text: `${SYMBOLS[sym].name.toUpperCase()} ST ${run.symLevels[sym]}!`, tone: 'crit', target: 'center' });
+      break;
+    }
+    case 'bellringer':
+      c.reels.forEach((r, i) => {
+        if (r.locked || r.forced) return;
+        const len = c.strips[i].length;
+        r.pos = (r.pos + (x.rnd() < 0.5 ? -1 : 1) + len) % len;
+      });
+      c.respins++;
+      c.spinKey++;
+      break;
+    case 'locksmith':
+      if (!c.reels[idx]) invalid();
+      c.pendingTarget = 'symbol';
+      c.targetReel = idx;
+      return;
+    case 'necro': {
+      let need = 4;
+      const fromP = Math.min(e.poison, need);
+      e.poison -= fromP;
+      need -= fromP;
+      e.bleed -= Math.min(e.bleed, need);
+      const d = dealToEnemy(x, Math.max(1, Math.round(e.hp * 0.2)), 1);
+      x.emit({ kind: 'popup', text: `SEELENERNTE -${fmt(d)}`, tone: 'dmg', target: 'enemy', big: true });
+      break;
+    }
+    case 'bomber': {
+      const free = c.reels.map((r, i) => ({ r, i })).filter(({ r }) => !r.locked && !r.forced);
+      const { r } = x.pick(free);
+      r.forced = 'bomb';
+      break;
+    }
+    case 'seer':
+      c.foresight = [0, 1].map(() => c.strips.map((st) => x.int(st.length)));
+      c.edge += 2;
+      break;
+  }
+  paySkill(x);
+  checkEnemyDeath(x);
+}
+
+function targetSkill(x: Ctx, index: number) {
+  const run = x.run;
+  const c = combat(x);
+  const t = c.pendingTarget;
+  if (!t) invalid();
+  if (index < 0) {
+    c.pendingTarget = undefined;
+    c.targetReel = undefined;
+    return;
+  }
+  if (t === 'die' || t === 'reel') return runSkill(x, index);
+  const ri = c.targetReel ?? -1;
+  const strip = c.strips[ri];
+  if (!strip || index >= strip.length) invalid();
+  const r = c.reels[ri];
+  if (t === 'symbol') {
+    r.forced = null;
+    r.pos = index;
+    c.spinKey++;
+    paySkill(x);
+    return;
+  }
+  // Vorsehung: Walze für Walze ein Symbol wählen
+  r.forced = strip[index];
+  c.targetReel = ri + 1;
+  if (c.targetReel >= c.reels.length) {
+    c.pendingTarget = undefined;
+    c.targetReel = undefined;
+  }
+  void run;
+}
+
+function useUlt(x: Ctx) {
+  const run = x.run;
+  const c = combat(x);
+  if (!ultUsable(run)) invalid();
+  const e = c.enemy;
+  c.ultCharge = 0;
+  c.ultUsedThisTurn = true;
+  x.emit({ kind: 'popup', text: ULT_NAME[run.archetype], tone: 'crit', target: 'center', big: true });
+  x.emit({ kind: 'shake', big: true });
+  const pm = playerMult(run, c);
+  switch (run.archetype) {
+    case 'rogue': {
+      const sym = c.dice.map((d) => FACE_INFO[d.face.kind].slot).find((y) => y) ?? 'dagger';
+      c.reels.forEach((r) => (r.forced = sym));
+      break;
+    }
+    case 'assassin': {
+      c.edge += 5;
+      const base = SYMBOL_BASE.dagger + (x.has('whetstone') ? 1 : 0) + c.power;
+      const hits = 3 + Math.floor(c.edge / 2);
+      const d = dealToEnemy(x, safe(Math.round(base * pm)) + e.bleed, x.has('serrated') ? 1 : 0.5, hits);
+      if (!x.has('infinityEdge')) c.edge = 0;
+      x.emit({ kind: 'popup', text: `${hits} SCHNITTE -${fmt(d)}`, tone: 'dmg', target: 'enemy', big: true });
+      break;
+    }
+    case 'highroller':
+      c.reels.forEach((r, i) => {
+        const y = visibleSym(c, i);
+        if (y === 'coin' || y === 'tiara') r.forced = 'seven';
+      });
+      break;
+    case 'alchemist': {
+      e.poison = safe(e.poison * 2);
+      e.bleed = safe(e.bleed * 2);
+      heal(x, Math.round((e.poison + e.bleed) * 0.5));
+      break;
+    }
+    case 'paladin': {
+      const d = dealToEnemy(x, safe(c.playerBlock * 2), 1);
+      x.emit({ kind: 'popup', text: `URTEIL -${fmt(d)}`, tone: 'dmg', target: 'enemy', big: true });
+      heal(x, Math.ceil(run.maxHp * 0.15));
+      break;
+    }
+    case 'pyro':
+      run.reels.forEach((r) => r.strip.push('flame'));
+      c.strips.forEach((st) => st.push('flame'));
+      return freeFire(x);
+    case 'stormcaller':
+      e.frozen = 1;
+      c.tb.zero = 1;
+      break;
+    case 'astronomer':
+      c.power *= 2;
+      c.reels.forEach((r, i) => {
+        if (visibleSym(c, i) === 'star') r.forced = 'gem';
+      });
+      break;
+    case 'jeweler':
+      c.tb.crownRain = 1;
+      break;
+    case 'bellringer':
+      c.tb.combo = 1;
+      freeFire(x);
+      if (x.s.run?.screen === 'combat') freeFire(x);
+      return;
+    case 'locksmith':
+      c.locks += 3;
+      c.nudges += 3;
+      c.tb.lockMul = 1;
+      break;
+    case 'necro':
+      c.tb.knell = 1;
+      break;
+    case 'bomber': {
+      const n = c.strips.reduce((k, st) => k + st.filter((y) => y === 'bomb').length, 0);
+      const per = (x.has('starBomb') ? 15 : SYMBOL_BASE.bomb + (x.has('fuse') ? 3 : 0)) * (1 + 0.5 * (run.symLevels.bomb ?? 0));
+      const d = dealToEnemy(x, safe(Math.round(n * per * pm)), 1);
+      x.emit({ kind: 'popup', text: `${n} BOMBEN -${fmt(d)}`, tone: 'dmg', target: 'enemy', big: true });
+      break;
+    }
+    case 'seer':
+      c.pendingTarget = 'providence';
+      c.targetReel = 0;
+      break;
+  }
+  checkEnemyDeath(x);
+}
+
+const ULT_NAME: Record<ArchetypeId, string> = {
+  rogue: 'FALSCHSPIELER-TRICK!', assassin: 'TAUSEND SCHNITTE!', highroller: 'HAUSBANK GESPRENGT!', alchemist: 'TRANSMUTATION!',
+  paladin: 'GÖTTLICHES URTEIL!', pyro: 'INFERNO-WALZE!', stormcaller: 'ABSOLUTER NULLPUNKT!', astronomer: 'SUPERNOVA-KOLLAPS!',
+  jeweler: 'KRONJUWELEN-REGEN!', bellringer: 'GROSSES GELÄUT!', locksmith: 'TRESORKNACKER!', necro: 'TODESGLOCKE!',
+  bomber: 'KETTENREAKTION!', seer: 'VORSEHUNG!',
+};
+
+function tagCount(run: Run, tag: TalentTag) {
+  return run.relics.filter((r) => RELIC_TAGS[r]?.includes(tag as never)).length + run.rings.filter((r) => RING_TAGS[r.key]?.includes(tag as never)).length;
+}
+
+/** 1 aus 3: zwei nach Build-Tags gewichtete Talente + eines rein zufällig. */
+export function makeDraft(run: Run, rnd: () => number): string[] {
+  const avail = Object.values(TALENTS).filter((t) => (run.talents[t.id] ?? 0) < t.maxRank);
+  const tagRanks: Partial<Record<TalentTag, number>> = {};
+  for (const [id, r] of Object.entries(run.talents)) {
+    const t = TALENTS[id];
+    if (t) tagRanks[t.tag] = (tagRanks[t.tag] ?? 0) + r;
+  }
+  const weight = (id: string) => {
+    const t = TALENTS[id];
+    return 1 + 2 * (tagRanks[t.tag] ?? 0) + tagCount(run, t.tag);
+  };
+  const picked: string[] = [];
+  for (let k = 0; k < 2; k++) {
+    const pool = avail.filter((t) => !picked.includes(t.id));
+    if (!pool.length) break;
+    const total = pool.reduce((n, t) => n + weight(t.id), 0);
+    let r = rnd() * total;
+    let choice = pool[pool.length - 1].id;
+    for (const t of pool) {
+      r -= weight(t.id);
+      if (r <= 0) {
+        choice = t.id;
+        break;
+      }
+    }
+    picked.push(choice);
+  }
+  const rest = avail.filter((t) => !picked.includes(t.id));
+  if (rest.length) picked.push(rest[Math.floor(rnd() * rest.length)].id);
+  return picked;
+}
+
+function gainXp(x: Ctx, amount: number, extraDrafts: number) {
+  const run = x.run;
+  run.xp += amount;
+  let ups = extraDrafts;
+  while (run.xp >= run.xpToNext) {
+    run.xp -= run.xpToNext;
+    run.lv++;
+    run.xpToNext = xpToNext(run.lv);
+    ups++;
+    x.emit({ kind: 'popup', text: `STUFE ${run.lv}!`, tone: 'crit', target: 'player', big: true });
+  }
+  if (ups <= 0) return;
+  const queue = (run.levelUp?.queue ?? 0) + ups;
+  const options = run.levelUp?.options ?? makeDraft(run, () => x.rnd());
+  run.levelUp = options.length ? { options, queue } : null;
+}
+
+function pickTalent(x: Ctx, index: number) {
+  const run = x.run;
+  const lu = run.levelUp;
+  const id = lu?.options[index];
+  if (!lu || !id || !TALENTS[id]) invalid();
+  run.talents[id] = (run.talents[id] ?? 0) + 1;
+  x.emit({ kind: 'popup', text: TALENTS[id].name.toUpperCase(), tone: 'crit', target: 'center', big: true });
+  if (id === 'cleanReel') {
+    const cands = run.reels.filter((r) => r.strip.includes('blank') && r.strip.length > 3);
+    if (cands.length) {
+      const r = x.pick(cands);
+      r.strip.splice(r.strip.indexOf('blank'), 1);
+    }
+  }
+  const queue = lu.queue - 1;
+  const options = queue > 0 ? makeDraft(run, () => x.rnd()) : [];
+  run.levelUp = queue > 0 && options.length ? { options, queue } : null;
+  checkEvolutions(x);
+}
+
+function evolvedFrom(run: Run, key: string) {
+  return run.evolutions.some((id) => {
+    const ev = EVOLUTIONS.find((e) => e.id === id);
+    return !!ev && (ev.reqRelics?.includes(key) || ev.reqRings?.includes(key));
+  });
+}
+
+function adjacent(run: Run, a: string, b: string) {
+  const i = run.rings.findIndex((r) => r.key === a);
+  const j = run.rings.findIndex((r) => r.key === b);
+  return i >= 0 && j >= 0 && Math.abs(i - j) === 1;
+}
+
+/** Bedingung einer Evolution erfüllt? (Besitz + Zusatzbedingung) */
+export function evolutionReady(run: Run, id: string): boolean {
+  const ev = EVOLUTIONS.find((e) => e.id === id);
+  if (!ev || run.evolutions.includes(id)) return false;
+  if (ev.reqRelics && !ev.reqRelics.every((r) => run.relics.includes(r))) return false;
+  if (ev.reqRings && !ev.reqRings.every((k) => run.rings.some((r) => r.key === k))) return false;
+  if (ev.reqSymbol && (run.symLevels[ev.reqSymbol.id as Sym] ?? 0) < ev.reqSymbol.minLv) return false;
+  const cn = run.counters;
+  switch (id) {
+    case 'evStarBomb': return (cn.maxBombChains ?? 0) >= 3;
+    case 'evSkyCutter': return (cn.maxEdge ?? 0) >= 25;
+    case 'evAlloy': return run.floor >= 8 && adjacent(run, 'copperBand', 'ironLoop');
+    case 'evBasilisk': return (cn.maxPoison ?? 0) >= 30;
+    case 'evPlatinum': return (cn.jackpots ?? 0) >= 3;
+    case 'evMirror': return adjacent(run, 'echo', 'mirrorRing');
+    case 'evWinter': return (cn.frostTurns ?? 0) >= 3;
+    case 'evChalice': return (cn.symHeal ?? 0) >= 50;
+    case 'evAtlas': return (cn.maxPower ?? 0) >= 20;
+    case 'evPerpetuum': return true;
+    case 'evDiamond': return (cn.glassWins ?? 0) >= 5;
+    case 'evSingularity': return run.reels.every((r) => !r.strip.includes('blank'));
+    default: return false;
+  }
+}
+
+function checkEvolutions(x: Ctx) {
+  const run = x.s.run;
+  if (!run || run.summary) return;
+  for (const ev of EVOLUTIONS) {
+    if (!evolutionReady(run, ev.id)) continue;
+    run.relics = run.relics.filter((r) => !ev.reqRelics?.includes(r));
+    let pos = -1;
+    for (const k of ev.reqRings ?? []) {
+      const i = run.rings.findIndex((r) => r.key === k);
+      if (i < 0) continue;
+      pos = pos < 0 ? i : Math.min(pos, i);
+      run.rings.splice(i, 1);
+    }
+    if (ev.resultType === 'ring') run.rings.splice(pos < 0 ? run.rings.length : pos, 0, newRing(x, ev.resultId));
+    else run.relics.push(ev.resultId);
+    run.evolutions.push(ev.id);
+    x.emit({ kind: 'popup', text: `EVOLUTION: ${ev.name.toUpperCase()}!`, tone: 'crit', target: 'center', big: true });
+    x.emit({ kind: 'shake', big: true });
+  }
 }
 
 // ================================================================ meta
@@ -1602,6 +2568,12 @@ export function deserialize(raw: string | null): GameState | null {
     if (!s.meta || typeof s.version !== 'number') return null;
     s.meta = { ...defaultMeta(), ...s.meta };
     s.events = [];
+    if (s.version === 3 && s.run) {
+      // v3 → v4: Lauf behalten, neue Progressionsfelder ergänzen
+      s.run = { ...freshProgress(), ...s.run };
+      if (s.run.combat) s.run.combat = { skillCd: 0, ultCharge: 0, ultUsedThisTurn: false, tb: {}, cb: {}, lastDie: null, ...(s.run.combat as Partial<Combat>) } as Combat;
+      s.version = SAVE_VERSION;
+    }
     if (s.version !== SAVE_VERSION) {
       // older save: keep meta progression, drop the incompatible run
       s.run = null;

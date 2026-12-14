@@ -8,6 +8,7 @@ export interface RingDef {
   short: string; // compact label shown under the ring
   desc: string;
   growing?: boolean;
+  evo?: boolean;
 }
 
 /** Ring band colour by rarity (palette chars light/dark): copper, silver, gold, void. */
@@ -62,6 +63,9 @@ export const RINGS: Record<string, RingDef> = {
   voidRing: { name: 'Leerenreif', rarity: 3, gem: 'K', short: '×LEERE', desc: '×(1 + 1.5 pro freiem Ringplatz). Weniger ist mehr.' },
   kingRing: { name: 'Königsring', rarity: 3, gem: 'L', short: '×2/MYTH', desc: '×2 für jeden mythischen Ring auf der Leiste (inkl. sich selbst).' },
   eternity: { name: 'Ewigkeitsreif', rarity: 3, gem: 'V', short: 'WÄCHST/BOSS', desc: 'Wächst dauerhaft um +×0.5 pro besiegtem Boss. Startet bei ×1.5.', growing: true },
+  alloyBand: { name: 'Legierungs-Reif', rarity: 3, gem: 'Y', short: '+15 +6/TR', desc: '+15 fester Schaden und +6 pro Treffer.', evo: true },
+  endlessMirror: { name: 'Endlos-Spiegel', rarity: 3, gem: 'W', short: '◀◀ ▶▶', desc: 'Löst den linken und rechten Nachbarring je 2× aus.', evo: true },
+  diamondCannon: { name: 'Diamantkanone', rarity: 3, gem: 'w', short: '×4 FEST', desc: '×4 Schaden. Unzerstörbar.', evo: true },
   phoenix: { name: 'Phönixreif', rarity: 3, gem: 'O', short: 'WIEDERBELEB', desc: 'Würdest du sterben, lebst du mit 50% LP wieder auf. Der Ring verbrennt.' },
 };
 
@@ -83,6 +87,9 @@ export interface RingCtx {
   power: number;
   rand: number; // 0..1, deterministic from the run RNG
   ringSlots: number;
+  focus?: number; // Fokus-Slot: Index des Rings ohne Malus
+  leftBoost?: number; // Ringmeister: linker Ring +x
+  resonance?: boolean; // Resonanz: ×1.2 bei zwei ×-Ringen nacheinander
 }
 
 type Op = { add: number } | { mul: number } | null;
@@ -137,6 +144,10 @@ function ringOp(r: RingInst, i: number, rings: RingInst[], ctx: RingCtx, hits: n
     }
     case 'glass':
       return { mul: 3 };
+    case 'diamondCannon':
+      return { mul: 4 };
+    case 'alloyBand':
+      return { add: 15 + 6 * Math.max(1, hits) };
     case 'tinkerer':
     case 'collector':
     case 'infinity':
@@ -159,7 +170,7 @@ function ringOp(r: RingInst, i: number, rings: RingInst[], ctx: RingCtx, hits: n
       return n > 0 ? { mul: 1.5 ** n } : null;
     }
     case 'gamblerRing':
-      return ctx.rand < 0.5 ? { mul: 3 } : { mul: 0.75 };
+      return ctx.rand < 0.5 ? { mul: 3 } : ctx.focus === i ? null : { mul: 0.75 };
     case 'oddRing':
       return ctx.diceSum % 2 === 1 ? { mul: 2.5 } : null;
     case 'hourglass':
@@ -211,36 +222,64 @@ export function applyRings(rings: RingInst[], ctx: RingCtx, base: number, hits: 
   const triggers: RingTrigger[] = [];
   let selfDamage = 0;
   let selfHeal = 0;
+  let lastWasMul = false;
+  const boost = (op: Op, index: number): Op => {
+    if (!op || index !== 0 || !ctx.leftBoost) return op;
+    return 'add' in op ? { add: op.add * (1 + ctx.leftBoost) } : { mul: 1 + (op.mul - 1) * (1 + ctx.leftBoost) };
+  };
   const apply = (op: Op, index: number, prefix = '') => {
     if (!op) return;
     if ('add' in op) {
       if (op.add <= 0) return;
       cur = safe(cur + op.add);
       triggers.push({ index, text: `${prefix}+${Math.round(op.add)}` });
+      lastWasMul = false;
     } else {
       if (op.mul === 1) return;
       cur = safe(cur * op.mul);
       triggers.push({ index, text: `${prefix}${fmtX(op.mul)}!` });
+      if (ctx.resonance && lastWasMul && op.mul > 1) {
+        cur = safe(cur * 1.2);
+        triggers.push({ index, text: 'RESONANZ ×1.2' });
+      }
+      lastWasMul = op.mul > 1;
     }
+  };
+  // Echo-/Spiegel-Ringe lösen niemals andere Kopier-Ringe aus (visited verhindert Endlosschleifen)
+  const COPY = new Set(['echo', 'mirrorRing', 'endlessMirror']);
+  const opOf = (j: number, visited: Set<number>): Op => {
+    const r = rings[j];
+    if (!r || visited.has(j) || COPY.has(r.key)) return null;
+    visited.add(j);
+    return boost(ringOp(r, j, rings, ctx, hits, base, cur), j);
   };
   rings.forEach((r, i) => {
     if (r.key === 'echo') {
       const prev = i > 0 ? ops[i - 1] : null;
-      // an echo of an add/mul replays it; singularity-style ops are replayed by value
       ops.push(prev);
       apply(prev, i, 'ECHO ');
       return;
     }
     if (r.key === 'mirrorRing') {
-      const next = rings[i + 1];
-      const op = next && next.key !== 'echo' && next.key !== 'mirrorRing' ? ringOp(next, i + 1, rings, ctx, hits, base, cur) : null;
+      const op = opOf(i + 1, new Set([i]));
       ops.push(op);
       apply(op, i, 'SPIEGEL ');
       return;
     }
-    const op = ringOp(r, i, rings, ctx, hits, base, cur);
+    if (r.key === 'endlessMirror') {
+      const visited = new Set([i]);
+      const left = i > 0 ? ops[i - 1] : null;
+      const right = opOf(i + 1, visited);
+      for (let k = 0; k < 2; k++) {
+        apply(left, i, 'ENDLOS ◀ ');
+        apply(right, i, 'ENDLOS ▶ ');
+      }
+      ops.push(right ?? left);
+      return;
+    }
+    const op = boost(ringOp(r, i, rings, ctx, hits, base, cur), i);
     ops.push(op);
-    if (r.key === 'bloodPact') selfDamage += 2;
+    if (r.key === 'bloodPact' && ctx.focus !== i) selfDamage += 2;
     if (r.key === 'vampRing') selfHeal += 1;
     apply(op, i);
   });

@@ -3,9 +3,10 @@ import { Sprite } from '../art/Sprite';
 import {
   ARCHETYPES, ARCHETYPE_ORDER, BLIGHTS, FACE_INFO, META_UPGRADES, PACK_TIERS, RARITY, RARITY_COLOR, RELICS, SYMBOLS,
 } from '../game/data';
-import { computeScore, endlessScaling, fusableSymbols, isBossFloor, loopOf, shardsFor, stageName, type Action } from '../game/engine';
+import { computeScore, endlessScaling, fusableSymbols, hasNode, isBossFloor, loopOf, shardsFor, shopRerollPrice, stageName, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
-import type { GameState, PackKind, PackOption, Run, ShopItem } from '../game/types';
+import type { GameState, Meta, PackKind, PackOption, Run, ShopItem } from '../game/types';
+import { BuildInfo, MasteryInfo } from './Progression';
 import { FaceTile, faceText, Modal, RelicIcon, Title } from './common';
 import { RingIcon, RingRail } from './Rings';
 import { RINGS } from '../game/rings';
@@ -19,7 +20,7 @@ function Center({ children }: { children: ReactNode }) {
 
 // ================================================================= menu
 
-export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, updateBadge }: { state: GameState; dispatch: D; onHelp: () => void; onContinue: () => void; onSettings: () => void; updateBadge: boolean }) {
+export function MenuView({ state, dispatch, onHelp, onLicense, onContinue, onSettings, updateBadge }: { state: GameState; dispatch: D; onHelp: () => void; onLicense: () => void; onContinue: () => void; onSettings: () => void; updateBadge: boolean }) {
   const m = state.meta;
   const [arch, setArch] = useState(m.unlockedArchetypes[m.unlockedArchetypes.length - 1]);
   const [asc, setAsc] = useState(m.maxAscension);
@@ -65,7 +66,10 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
           <p className="text-[10px] leading-tight text-white/55">
             Gegner +{asc * 12}% LP, +{Math.floor(asc / 2)} Schaden{asc >= 3 ? ', teurerer Laden' : ''}{asc >= 4 ? ', Niete auf jeder Walze' : ''}{asc >= 5 ? ', −6 max. LP' : ''}. Splitter +{asc * 15}%.
           </p>
-          <button className="px-btn text-[12px]" onClick={start}>{confirm ? 'LAUF AUFGEBEN & STARTEN?' : '▶ NEUER LAUF'}</button>
+          <div className="flex gap-2">
+            <button className="px-btn flex-1 text-[12px]" onClick={start}>{confirm ? 'LAUF AUFGEBEN & STARTEN?' : '▶ NEUER LAUF'}</button>
+            <button className="px-btn btn-violet text-[11px]" onClick={onLicense}>LIZENZ</button>
+          </div>
         </div>
         <div className="grid grid-cols-4 gap-2 text-center text-[9px] text-white/55">
           {[['LÄUFE', m.runs], ['BESTE EBENE', m.bestFloor], ['BESTE KETTE', m.bestCombo], ['PRESTIGE', m.prestiges]].map(([k, v]) => (
@@ -86,7 +90,7 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
           <span className="font-pixel text-[9px]">WÄHLE DEINEN HELDEN</span>
           <span className="flex items-center gap-1 font-pixel text-[10px] text-cyan"><Sprite name="shard" size={14} /> {m.shards}</span>
         </div>
-        <div className="flex gap-3 overflow-x-auto px-1 pt-1 pb-2">
+        <div className="flex shrink-0 gap-3 overflow-x-auto px-1 pt-1 pb-2">
           {ARCHETYPE_ORDER.map((id) => {
             const a = ARCHETYPES[id];
             const unlocked = m.unlockedArchetypes.includes(id);
@@ -98,7 +102,8 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
                 className="flex w-[118px] shrink-0 flex-col items-center gap-1 bg-plum2 p-2 text-center"
                 style={{ boxShadow: `0 0 0 3px ${sel ? '#fee761' : '#140c1c'}` }}
               >
-                <span className={unlocked ? '' : 'opacity-30 grayscale'}><Sprite name={a.sprite} size={44} /></span>
+                <span className={unlocked ? '' : 'opacity-30 grayscale'}><Sprite name={a.sprite} tint={(m.heroMastery[id]?.lv ?? 1) >= 5 ? 'gold' : null} size={44} /></span>
+                {unlocked && <span className="font-pixel text-[6px] text-gold">MEISTER {m.heroMastery[id]?.lv ?? 1}</span>}
                 <span className="font-pixel text-[7px] text-white">{a.name.toUpperCase()}</span>
                 <span className="text-[9px] leading-tight text-white/55">{a.desc}</span>
                 {!unlocked && (
@@ -110,7 +115,8 @@ export function MenuView({ state, dispatch, onHelp, onContinue, onSettings, upda
             );
           })}
         </div>
-        <div className="px-panel flex flex-col gap-2.5 p-3">
+        {m.unlockedArchetypes.includes(arch) && <MasteryInfo meta={m} hero={arch} dispatch={dispatch} />}
+        <div className="px-panel flex shrink-0 flex-col gap-2.5 p-3">
           <span className="font-pixel text-[9px] text-cyan">PRESTIGE-VERBESSERUNGEN</span>
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -245,7 +251,8 @@ export function SummaryView({ run, dispatch }: { run: Run; dispatch: D }) {
     ['Verursachter Schaden', fmt(s.stats.damageDealt)],
     ['Gegner / Bosse', `${s.stats.enemiesKilled} / ${s.stats.bossesKilled}`],
     ['Verdientes Gold', fmt(s.stats.goldEarned)],
-    ['Turns', s.stats.turns],
+    ['Züge', s.stats.turns],
+    ['Meisterschafts-EP', `+${s.masteryXp ?? 0}`],
     ['Score', fmt(s.score)],
   ];
   return (
@@ -253,7 +260,7 @@ export function SummaryView({ run, dispatch }: { run: Run; dispatch: D }) {
       <div className="flex flex-col items-center justify-center gap-3 text-center">
         <Sprite name={dead ? 'skull' : 'crown'} size={88} className="bob" />
         <Title className={`text-[20px] ${dead ? '!text-blood' : ''}`}>{dead ? 'GAME OVER' : s.result === 'victory' ? 'AUSGEZAHLT!' : 'PRESTIGE!'}</Title>
-        {s.killedBy && <p className="text-[11px] text-white/60">Slain by {s.killedBy}</p>}
+        {s.killedBy && <p className="text-[11px] text-white/60">Besiegt von: {s.killedBy}</p>}
         <div className="px-panel flex flex-col items-center gap-1 px-6 py-3">
           <span className="flex items-center gap-2 font-pixel text-[16px] text-cyan"><Sprite name="shard" size={20} /> +{s.shards}</span>
           <span className="text-[10px] text-white/55">Prestige-Splitter gesichert</span>
@@ -287,9 +294,11 @@ const SHOP_INFO: Record<ShopItem['id'], { sprite: string; name: string; desc: st
   ringSlot: { sprite: 'emptySlot', name: 'RINGPLATZ', desc: '+1 Ringplatz (max. 6)' },
   pedestal1: { sprite: 'ring', name: 'RING', desc: '' },
   pedestal2: { sprite: 'ring', name: 'RING', desc: '' },
+  cleanse: { sprite: 'skull', name: 'FLUCHBRECHER', desc: 'Entfernt einen zufälligen Fluch' },
 };
 
-export function ShopView({ run, dispatch }: { run: Run; dispatch: D }) {
+export function ShopView({ run, meta, dispatch }: { run: Run; meta: Meta; dispatch: D }) {
+  const rerollPrice = hasNode(meta, 'T2') && !run.counters.shopRerolled ? 0 : shopRerollPrice(run);
   return (
     <div className="grid h-full grid-cols-[1.5fr_1fr] gap-5 px-5 py-3">
       <div className="flex min-h-0 flex-col gap-3">
@@ -336,7 +345,12 @@ export function ShopView({ run, dispatch }: { run: Run; dispatch: D }) {
             );
           })}
         </div>
-        <button className="px-btn btn-red mt-auto text-[11px]" onClick={() => dispatch({ type: 'leaveShop' })}>VERLASSEN ▶</button>
+        <div className="mt-auto flex gap-3">
+          <button className="px-btn btn-dark w-44 text-[9px]" disabled={run.gold < rerollPrice} onClick={() => dispatch({ type: 'rerollShop' })}>
+            NEU AUSLEGEN {rerollPrice > 0 ? `${rerollPrice}G` : 'GRATIS'}
+          </button>
+          <button className="px-btn btn-red flex-1 text-[11px]" onClick={() => dispatch({ type: 'leaveShop' })}>VERLASSEN ▶</button>
+        </div>
       </div>
       <Loadout run={run} dispatch={dispatch} />
       <PendingModal run={run} dispatch={dispatch} />
@@ -344,8 +358,9 @@ export function ShopView({ run, dispatch }: { run: Run; dispatch: D }) {
   );
 }
 
-export function ForgeView({ run, dispatch }: { run: Run; dispatch: D }) {
+export function ForgeView({ run, meta, dispatch }: { run: Run; meta: Meta; dispatch: D }) {
   const fusable = fusableSymbols(run);
+  const extra = hasNode(meta, 'T6') && run.forgeUsed && !run.counters.forgeExtra;
   return (
     <div className="grid h-full grid-cols-[1.5fr_1fr] gap-5 px-5 py-3">
       <div className="flex min-h-0 flex-col gap-3">
@@ -355,10 +370,11 @@ export function ForgeView({ run, dispatch }: { run: Run; dispatch: D }) {
           <span className="text-[10px] text-white/55">{run.forgeUsed ? 'Das Feuer glimmt nur noch…' : 'Wähle EINES.'}</span>
         </div>
         <div className="flex gap-4">
-          <NodeCard sprite="heart" title="RASTEN" desc={`35% heilen (${Math.ceil(run.maxHp * 0.35)} LP).`} accent="#ff6b97" disabled={run.forgeUsed} onClick={() => dispatch({ type: 'forgeRest' })} />
+          <NodeCard sprite="heart" title="RASTEN" desc={`${hasNode(meta, 'M6') ? 56 : 35}% heilen (${Math.ceil(run.maxHp * 0.35 * (hasNode(meta, 'M6') ? 1.6 : 1))} LP).`} accent="#ff6b97" disabled={run.forgeUsed} onClick={() => dispatch({ type: 'forgeRest' })} />
           <NodeCard sprite="die" title="WÜRFEL VERSCHMELZEN" desc="Zwei Würfel vereinen: beste Seite je Position, jeweils +1. Bündelt Kraft." accent="#2ce8f5" disabled={run.forgeUsed || run.dice.length < 2} onClick={() => dispatch({ type: 'forgeFuseDice' })} />
           <NodeCard sprite="gem" title="SYMBOLE VERSCHMELZEN" desc="2 Kopien eines Symbols einschmelzen → Symbol +50% Stärke für den Lauf (dünnt Walzen aus!)." accent="#63c74d" disabled={run.forgeUsed || fusable.length === 0} onClick={() => dispatch({ type: 'forgeFuseSymbol' })} />
         </div>
+        {extra && <button className="px-btn btn-violet text-[10px]" disabled={run.gold < 10} onClick={() => dispatch({ type: 'forgeExtra' })}>SCHMIEDEPASS: 2. AKTION FÜR 10G</button>}
         <button className="px-btn btn-red mt-auto text-[11px]" onClick={() => dispatch({ type: 'leaveForge' })}>VERLASSEN ▶</button>
       </div>
       <Loadout run={run} dispatch={dispatch} />
@@ -420,8 +436,9 @@ function optionView(o: PackOption) {
   return { sprite: r.sprite, title: r.name.toUpperCase(), desc: r.desc, color: RARITY_COLOR[r.rarity], rarity: RARITY[r.rarity] };
 }
 
-export function PackView({ run, dispatch }: { run: Run; dispatch: D }) {
+export function PackView({ run, meta, dispatch }: { run: Run; meta: Meta; dispatch: D }) {
   const pack = run.pack!;
+  const canRerollPack = hasNode(meta, 'T3') && !run.flags.packRerolled && !run.flags.devilSecond;
   const [stage, setStage] = useState<'sealed' | 'tearing' | 'open'>('sealed');
   const [sparks, setSparks] = useState<{ id: number; dx: number; dy: number; c: string }[]>([]);
   const sig = JSON.stringify(pack.options);
@@ -463,7 +480,7 @@ export function PackView({ run, dispatch }: { run: Run; dispatch: D }) {
         </>
       ) : (
         <>
-          <Title className="text-[13px]">WÄHLE EINE KARTE</Title>
+          <Title className="text-[13px]">{run.flags.devilSecond ? 'TEUFELSPAKT: 2. RELIKT = +1 FLUCH' : 'WÄHLE EINE KARTE'}</Title>
           <div className="flex gap-5" style={{ perspective: 900 }}>
             {pack.options.map((o, i) => {
               const v = optionView(o);
@@ -482,7 +499,10 @@ export function PackView({ run, dispatch }: { run: Run; dispatch: D }) {
               );
             })}
           </div>
-          <button className="px-btn btn-dark" onClick={() => dispatch({ type: 'skipPack' })}>ÜBERSPRINGEN</button>
+          <div className="flex gap-3">
+            {canRerollPack && <button className="px-btn btn-violet" onClick={() => dispatch({ type: 'rerollPack' })}>NEU WÜRFELN (1×)</button>}
+            <button className="px-btn btn-dark" onClick={() => dispatch({ type: 'skipPack' })}>{run.flags.devilSecond ? 'NEIN DANKE' : 'ÜBERSPRINGEN'}</button>
+          </div>
         </>
       )}
       <PendingModal run={run} dispatch={dispatch} />
@@ -578,7 +598,7 @@ function PendingModal({ run, dispatch }: { run: Run; dispatch: D }) {
 
 // ================================================================= info modals
 
-export function BagModal({ run, onClose, dispatch }: { run: Run; onClose: () => void; dispatch: D }) {
+export function BagModal({ run, meta, onClose, dispatch }: { run: Run; meta: Meta; onClose: () => void; dispatch: D }) {
   return (
     <Modal onClose={onClose} wide>
       <div className="grid grid-cols-[1fr_1fr] gap-4">
@@ -600,6 +620,7 @@ export function BagModal({ run, onClose, dispatch }: { run: Run; onClose: () => 
             </div>
           ))}
           {run.permMult > 1 && <span className="font-pixel text-[8px] text-violet">DAUERHAFT {fmtMult(run.permMult)} MULTI</span>}
+          <BuildInfo run={run} meta={meta} />
           {run.blights.length > 0 && (
             <>
               <span className="mt-2 font-pixel text-[9px] text-blood">FLÜCHE</span>
@@ -628,6 +649,9 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="space-y-2">
           <p><b className="text-gold">ABSICHTEN:</b> die Blase über dem Gegner zeigt seinen nächsten Zug: Angriff, Block, Schwäche, Blockade (Nieten), Gift, Aufladen (×2), Heilung, Diebstahl (Gold). FROST am Gegner senkt seinen Schaden um 10% je Stapel.</p>
+          <p><b className="text-gold">SKILL & ULT:</b> jeder Held hat einen Skill (Abklingzeit in Zügen) und eine Ultimative. Die Ult lädt sich durch Kritische Ausbrüche, Kills und genutzte Würfel auf 100% und ist 1× pro Zug einsetzbar.</p>
+          <p><b className="text-gold">STUFEN & TALENTE:</b> Kämpfe geben EP (cyan Leiste). Bei Aufstieg wählst du 1 von 3 Talenten. Relikte und Ringe mit gleichem Tag geben Set-Boni ab 3/5/7 Teilen; manche Kombinationen entwickeln sich (siehe TASCHE).</p>
+          <p><b className="text-gold">LIZENZ:</b> im Hauptmenü dauerhafte Knoten für Splitter freischalten. Helden steigen zusätzlich in der Meisterschaft auf.</p>
           <p><b className="text-gold">KARTE:</b> nach jedem Kampf Schwarzmarkt oder Rast/Schmiede wählen, dann normaler Kampf oder riskante ELITE (mythischer Booster).</p>
           <p><b className="text-gold">ENDLOS:</b> Akt-3-Boss besiegen, dann auszahlen oder endlos weiter. Jede Schleife: LP ×2.2, Schaden ×1.35, +1 Fluch.</p>
           <p><b className="text-gold">PRESTIGE:</b> Splitter schalten Helden, Silber/Gold-Booster-Pools, Aufstiege und Vitalität frei. Alles speichert automatisch.</p>

@@ -53,7 +53,10 @@ Inspiriert von: Slay the Spire (Struktur, Absichten), Dice a Million / Balatro-a
 - **Rast & Schmiede (eine Wahl):** 35% heilen ODER zwei Würfel verschmelzen (beste Seite je Position +1) ODER 2 Kopien eines Symbols aus den Walzen einschmelzen → Symbol +50% Stärke für den Lauf (dünnt Walzen aus).
 - **Booster-Packs:** immer „wähle 1 aus 3“ mit Folien-Aufreiß-Animation. Würfel-Pack (Würfelseite → auf welchen Würfel, welche Seite ersetzen), Walzen-Pack (1–2× Symbol → welche Walze), Relikt-Pack, Ring-Pack, Mythisches Pack (Epic/Mythic-Relikte). Pool-Stufe Bronze/Silber/Gold ist Metaprogression.
 
-## 6. Meta-Progression (zwischen Läufen) — aktuell noch dünn
+## 6. Meta-Progression (zwischen Läufen)
+
+Neu (Build 6+): Casino-Lizenz (33 Knoten, 877 Splitter) und Helden-Meisterschaft St 1–5; im Lauf Stufen mit 48 Talenten, Skills/Ultimatives je Held, Set-Boni und 12 Evolutionen – Details in DEVELOPMENT_PROTOCOL.md §8d.
+
 
 - **Prestige-Splitter** = ⌊Punkte/12 × (1 + 0.15·Aufstieg) × (Tod 1 / Prestige 1.5 / Auszahlung 2)⌋. Punkte = 10·Ebene + 4·Kills + 6·längste Kette + 30·Bosse + Gold/10 + 15 pro Endlos-Ebene.
 - Ausgaben: Helden freischalten (12–90), Booster-Pool Silber 20 / Gold 45, Vitalität +5 LP (5 Stufen, 8+6·Stufe).

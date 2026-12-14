@@ -202,6 +202,18 @@ Vier eigene Tracks mit Teilen A/B/C und Arrangement von ~1–1,5 Min.; jeder zwe
 - Automatischer Trackwechsel mit Ausblenden; Start nach erster Berührung (Autoplay-Regeln); Pause, wenn die App im Hintergrund ist.
 - Einstellungen: Musik an/aus, Lautstärke Leise/Mittel/Laut, Anzeige des laufenden Tracks; Soundeffekte getrennt schaltbar.
 
+## 8d. Skills, Talente, Casino-Lizenz, Synergien (Spec P1–P4)
+
+Daten: `src/game/progression.ts` (alle Texte deutsch, Name ≤ 22, Beschreibung ≤ 110 Zeichen – per Test geprüft). Logik: `engine.ts`, UI: `components/Progression.tsx`.
+
+- **P1 Skills & Ults:** je Held 1 Skill (Abklingzeit, ggf. Gold/LP-Kosten, Ziel Würfel/Walze) + 1 Ultimative (Ladung 100: +25 je Kritischer Ausbruch, +20 je Kill → in den nächsten Kampf, +10 je genutztem/gesetztem Würfel; max. 1×/Zug). HUD links: 3px-EP-Leiste, SKILL- und ULT-Taste 44×44. Zielwahl: Würfel/Walze antippen, Symbolwahl per Fenster (Dietrich, Vorsehung). Dritter Blick würfelt die nächsten 2 Drehs vorab (deterministisch, `combat.foresight`).
+- **P2 Stufen & 48 Talente:** EP je Kill `(10 + 3·Ebene) × (Elite 2 / Boss 3)`, +5 je Auslösung mit 4er/5er-Kette; `xpToNext = 25 + 15·lv + 5·lv²`. Aufstieg → 1-aus-3-Wahl auf dem Siegbildschirm (2 nach Build-Tags gewichtet, 1 zufällig); Einsammeln erst nach der Wahl. 12 Tags × 4 Talente mit Rängen.
+- **P3 Casino-Lizenz:** L0 (5) + 4 Äste × 8 Knoten (8/12/25★/18/22/28/45★/60) = 877 Splitter. Neue Aktionen dafür: Laden neu auslegen (T2 gratis), Pack neu würfeln (T3), Schmiedepass (T6), Fluchbrecher-Ware (S3), Teufelspakt bei Boss-Truhe (S7), Walzentausch ⇄ (M7), Stups ±2 (M3), Skill-Reset für 5 LP (S5), Zweites Leben (S8). **Meisterschaft** pro Held: EP = Score/3 je Lauf; St 2/3/4/5 bei 100/300/600/1000 (Alt-Würfel B, Signatur-Ring, Skill −1 CD, Gold-Skin + 5% Splitter).
+- **P4 Sets & Evolutionen:** Relikte/Ringe tragen Tags; Sets Feuer/Klinge/Gift/Sturm/Gold&Juwel wirken ab 3/5/7 Teilen. 12 Evolutionen verwandeln Teile automatisch (Prüfung bei Kampfende, Bildschirmwechsel, Talentwahl); entwickelte Relikte erben die Effekte ihrer Bestandteile (`EVOLVED_INCLUDES`), ihre Bestandteile tauchen danach nicht mehr in Packs auf.
+- **Ringe:** Echo/Spiegel/Endlos-Spiegel lösen nie andere Kopier-Ringe aus (`visited`-Set) → keine Endlosschleifen.
+- **Bot-Sim:** `tests/progression.test.ts` spielt alle 14 Helden × 3 Seeds ohne und mit voller Lizenz (nutzt Skills/Ults/Talente), prüft Abschluss ohne Fehler/NaN und gibt die erreichten Ebenen aus. Stand: ohne Lizenz meist Ebene 4–27, mit voller Lizenz 10–40. Totenbeschwörer/Schlosser/Seherin ohne Lizenz für den simplen Bot am schwächsten (Balancing offen).
+- **Spielstand:** Version 4; v3-Läufe werden migriert (Felder ergänzt), nicht verworfen.
+
 ## 9. Balancing & große Zahlen
 
 - Bot-Simulation (60 Seeds je Held, einfacher Bot ohne Stups/Halte-Taktik): Ø Ebene Schurke 6.5, Assassine 7.2, Zocker 5.4, Alchemist 11.2; keine Hänger (<1 s pro 60 Läufe).
@@ -229,3 +241,5 @@ CI: Tests → Web-Build → `cap sync` → `assembleDebug` → Artefakt + Pre-Re
 9. In-App-Update-Hinweis + Einstellungen-Screen; Build-Nummer in Web-App und APK-Version; Release-Notizen aus Commit-Nachricht.
 10. Inhalts-Erweiterung: +10 Symbole (Bombe, Blitz, Stern, Mond, Eis, Schlüssel, Strudel, Auge, Tiara, Glocke), +11 Würfelseiten, +18 Relikte, +16 Ringe, +16 Gegner (inkl. Diebstahl-Absicht, Frost), +11 Flüche, +10 Helden (Farbvarianten-Sprites `name@tint`), Helden-Auswahl scrollbar, Zahnrad-Sprite.
 11. Musik: 4 eigene Chiptune-Tracks mit Variationen, Trackwechsel nach Bildschirm, Musik-Einstellungen.
+12. Zurück-Taste „◀ ZURÜCK“ in jedem Fenster, „◀ MENÜ“ im Kopf, Android-Hardware-Zurück (`@capacitor/app`).
+13. Spec P1–P4: 14 Skills + 14 Ults mit HUD, Stufen + 48 Talente, Casino-Lizenz (33 Knoten) + Helden-Meisterschaft, Set-Boni, 12 Evolutionen, Bot-Sim; Save-Version 4 mit Migration. Fix: Start-Block (Kriegskasse/Festung) ging in Zug 1 verloren.
