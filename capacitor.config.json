@@ -1,0 +1,6 @@
+{
+  "appId": "app.reelrogue.game",
+  "appName": "Reel Rogue",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#0b0a14" }
+}
