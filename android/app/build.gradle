@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "app.reelrogue.game"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode((System.getenv("APP_BUILD") ?: "1").toInteger())
+        versionName "1.0." + (System.getenv("APP_BUILD") ?: "0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

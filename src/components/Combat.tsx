@@ -16,22 +16,22 @@ function intentView(i: Intent, e: Enemy, asc: number) {
   const blk = (v: number) => fmt(Math.round((v + add) * e.blockMul));
   switch (i.type) {
     case 'attack':
-      return { sprite: 'dagger', text: `${fmt(intentDamage(e, i.v, asc))}${i.hits > 1 ? `×${i.hits}` : ''}`, color: '#e43b44', label: 'ATTACK' };
+      return { sprite: 'dagger', text: `${fmt(intentDamage(e, i.v, asc))}${i.hits > 1 ? `×${i.hits}` : ''}`, color: '#e43b44', label: 'ANGRIFF' };
     case 'block':
       return { sprite: 'shield', text: blk(i.v), color: '#0099db', label: 'BLOCK' };
     case 'attackBlock':
-      return { sprite: 'dagger', text: `${fmt(intentDamage(e, i.v, asc))}+${blk(i.b)}`, color: '#7a4bd1', label: 'ATK+BLK' };
+      return { sprite: 'dagger', text: `${fmt(intentDamage(e, i.v, asc))}+${blk(i.b)}`, color: '#7a4bd1', label: 'ANG+BLK' };
     case 'debuff':
       return {
         sprite: i.debuff === 'weak' ? 'fist' : i.debuff === 'jam' ? 'blank' : 'poison',
-        text: i.debuff === 'weak' ? `WEAK ${i.v}` : i.debuff === 'jam' ? `JAM ${i.v}` : `PSN ${i.v}`,
+        text: i.debuff === 'weak' ? `SCHWACH ${i.v}` : i.debuff === 'jam' ? `BLOCKADE ${i.v}` : `GIFT ${i.v}`,
         color: '#68386c',
-        label: 'DEBUFF',
+        label: 'SCHWÄCHUNG',
       };
     case 'charge':
-      return { sprite: 'xmult', text: 'x2 NEXT', color: '#f77622', label: 'CHARGE' };
+      return { sprite: 'xmult', text: 'x2 NÄCHST', color: '#f77622', label: 'LÄDT AUF' };
     case 'heal':
-      return { sprite: 'heart', text: `${i.v}%`, color: '#3e8948', label: 'HEAL' };
+      return { sprite: 'heart', text: `${i.v}%`, color: '#3e8948', label: 'HEILUNG' };
   }
 }
 
@@ -85,7 +85,7 @@ function ReelView({ c, i, selected, slotTarget, onTap, h }: { c: CombatT; i: num
           <Sprite name="lock" size={16} />
         </span>
       )}
-      {r.forced && <span className="absolute left-0 top-0 bg-violet px-1 font-pixel text-[6px] text-white">FORCED</span>}
+      {r.forced && <span className="absolute left-0 top-0 bg-violet px-1 font-pixel text-[6px] text-white">ERZWUNGEN</span>}
     </button>
   );
 }
@@ -150,7 +150,7 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
   const pm = playerMult(run, c);
 
   useEffect(() => {
-    const calc = () => setReelH(Math.max(84, Math.min(180, Math.round(window.innerHeight * 0.33))));
+    const calc = () => setReelH(Math.max(84, Math.min(180, Math.round((window.innerHeight - 250) * 0.95))));
     calc();
     window.addEventListener('resize', calc);
     return () => window.removeEventListener('resize', calc);
@@ -189,16 +189,16 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
             <div className="mt-1 flex flex-wrap gap-1">
               {c.playerBlock > 0 && <Chip sprite="shield" text={fmt(c.playerBlock)} color="#2ce8f5" />}
               {c.playerPoison > 0 && <Chip sprite="poison" text={fmt(c.playerPoison)} color="#b6f05a" />}
-              {c.playerWeak > 0 && <Chip sprite="fist" text={`WEAK ${c.playerWeak}`} color="#c050ff" />}
+              {c.playerWeak > 0 && <Chip sprite="fist" text={`SCHWACH ${c.playerWeak}`} color="#c050ff" />}
             </div>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-1 font-pixel text-[7px]">
-          <span className="bg-ink px-1 py-1 text-center text-blood" title="Edge: every 2 adds a Barrage hit">EDGE {c.edge}</span>
-          <span className="bg-ink px-1 py-1 text-center text-[#f77622]" title="Power: flat damage per Dagger hit">POW {c.power}</span>
-          <span className="bg-ink px-1 py-1 text-center text-violet" title="Damage multiplier this turn">{fmtMult(pm)}</span>
+          <span className="bg-ink px-1 py-1 text-center text-blood" title="Schärfe: je 2 = +1 Hageltreffer">SCHÄRFE {c.edge}</span>
+          <span className="bg-ink px-1 py-1 text-center text-[#f77622]" title="Kraft: fester Schaden pro Dolchtreffer">KRAFT {c.power}</span>
+          <span className="bg-ink px-1 py-1 text-center text-violet" title="Schadensmultiplikator diesen Zug">{fmtMult(pm)}</span>
         </div>
-        <div className="font-pixel text-[7px] text-white/50">DICE TRAY</div>
+        <div className="font-pixel text-[7px] text-white/50">WÜRFELSCHALE</div>
         <div className="grid grid-cols-2 place-items-center gap-3 py-1">
           {c.dice.map((d, i) => (
             <DieView key={i} idx={i} face={d.face} rollKey={c.rollKey} used={d.used} selected={selDie === i}
@@ -210,12 +210,12 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
             <div className="flex flex-col gap-1.5">
               <span>{FACE_INFO[die.face.kind].desc}</span>
               <button className="px-btn" onClick={() => { dispatch({ type: 'useDie', index: selDie! }); setSelDie(null); }}>
-                USE {faceText(die.face)}
+                NUTZE {faceText(die.face)}
               </button>
-              {slotSym && !c.fired && <span className="blink font-pixel text-[7px] text-violet">OR TAP A REEL TO FORCE {SYMBOLS[slotSym].name.toUpperCase()}</span>}
+              {slotSym && !c.fired && <span className="blink font-pixel text-[7px] text-violet">ODER WALZE ANTIPPEN → ERZWINGE {SYMBOLS[slotSym].name.toUpperCase()}</span>}
             </div>
           ) : (
-            <span className="text-white/45">Tap a die: use it, or slot it into a reel.</span>
+            <span className="text-white/45">Würfel antippen: nutzen oder in eine Walze setzen.</span>
           )}
         </div>
       </section>
@@ -227,9 +227,9 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
           <div className="mb-1.5 flex items-center justify-between font-pixel text-[8px] text-gold2 text-outline">
             <span>★ REEL ROGUE ★</span>
             <span className="flex gap-3">
-              <span title="Locks"><Sprite name="lock" size={12} /> {c.locks}</span>
-              <span title="Nudges"><Sprite name="arrows" size={12} /> {c.nudges}</span>
-              <span title="Respins"><Sprite name="clover" size={12} /> {c.respins}</span>
+              <span title="Halten"><Sprite name="lock" size={12} /> {c.locks}</span>
+              <span title="Stupser"><Sprite name="arrows" size={12} /> {c.nudges}</span>
+              <span title="Nachdrehs"><Sprite name="clover" size={12} /> {c.respins}</span>
             </span>
           </div>
           <div className="flex gap-2.5 bg-ink p-2">
@@ -238,28 +238,28 @@ export function CombatView({ run, dispatch, hitKey, ringFx }: { run: Run; dispat
             ))}
           </div>
           {c.bonusFires > 0 && !c.fired && (
-            <div className="blink absolute -top-3 left-1/2 -translate-x-1/2 bg-violet px-2 py-1 font-pixel text-[8px] text-white">BONUS SPIN!</div>
+            <div className="blink absolute -top-3 left-1/2 -translate-x-1/2 bg-violet px-2 py-1 font-pixel text-[8px] text-white">BONUSDREH!</div>
           )}
         </div>
         <div className="flex min-h-[36px] items-center gap-2">
           {reel && !c.fired ? (
             <>
-              <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: -1 })}>▲ NUDGE</button>
-              <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: 1 })}>▼ NUDGE</button>
-              <button className="px-btn btn-dark flex-1" disabled={!reel.locked && c.locks <= 0} onClick={() => dispatch({ type: 'toggleLock', reel: selReel! })}>{reel.locked ? 'UNLOCK' : 'LOCK'}</button>
+              <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: -1 })}>▲ STUPS</button>
+              <button className="px-btn btn-dark flex-1" disabled={c.nudges <= 0 || reel.locked || !!reel.forced} onClick={() => dispatch({ type: 'nudge', reel: selReel!, dir: 1 })}>▼ STUPS</button>
+              <button className="px-btn btn-dark flex-1" disabled={!reel.locked && c.locks <= 0} onClick={() => dispatch({ type: 'toggleLock', reel: selReel! })}>{reel.locked ? 'LÖSEN' : 'HALTEN'}</button>
             </>
           ) : (
             <span className="w-full text-center text-[10px] text-white/45">
-              {c.fired ? 'Reels fired. Use leftover dice, then END TURN.' : 'Tap a reel to nudge / lock it. FIRE resolves the payline.'}
+              {c.fired ? 'Restwürfel nutzen, dann ZUG ENDE.' : 'Walze antippen: stupsen / halten.'}
             </span>
           )}
         </div>
         <div className="mt-auto flex gap-3">
-          <button className="px-btn btn-dark w-32" disabled={c.fired || c.respins <= 0} onClick={() => dispatch({ type: 'respin' })}>RESPIN</button>
+          <button className="px-btn btn-dark w-32" disabled={c.fired || c.respins <= 0} onClick={() => dispatch({ type: 'respin' })}>NACHDREHEN</button>
           {c.fired ? (
-            <button className="px-btn btn-red flex-1 text-[12px]" onClick={() => dispatch({ type: 'endTurn' })}>END TURN ▶</button>
+            <button className="px-btn btn-red flex-1 text-[12px]" onClick={() => dispatch({ type: 'endTurn' })}>ZUG ENDE ▶</button>
           ) : (
-            <button className="px-btn glow flex-1 text-[12px]" onClick={() => dispatch({ type: 'fire' })}>FIRE{c.bonusFires > 0 ? ' AGAIN' : ''}!</button>
+            <button className="px-btn glow flex-1 text-[12px]" onClick={() => dispatch({ type: 'fire' })}>{c.bonusFires > 0 ? 'NOCHMAL ' : ''}LOS!</button>
           )}
         </div>
       </section>

@@ -11,6 +11,9 @@ concurrency:
   group: apk-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  APP_BUILD: ${{ github.run_number }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -70,5 +73,8 @@ jobs:
           name: Reel Rogue debug build ${{ github.run_number }}
           prerelease: true
           target_commitish: ${{ github.sha }}
-          body: Debug APK built from ${{ github.sha }} (${{ github.ref_name }}).
+          body: |
+            ${{ github.event.head_commit.message }}
+
+            Debug-APK aus ${{ github.sha }} (${{ github.ref_name }}).
           files: ReelRogue-debug-${{ github.run_number }}.apk

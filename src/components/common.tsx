@@ -20,8 +20,8 @@ export function Bar({ value, max, color, label, h = 14 }: { value: number; max: 
 
 export function faceText(face: Face) {
   const info = FACE_INFO[face.kind];
-  if (face.kind === 'xmult') return `×${1 + face.v / 100} MULT`;
-  if (face.kind === 'skull') return `EXEC ${face.v}%`;
+  if (face.kind === 'xmult') return `×${1 + face.v / 100} MULTI`;
+  if (face.kind === 'skull') return `EXEK ${face.v}%`;
   return `${info.label}${face.v > 0 ? ` ${face.v}` : ''}`;
 }
 

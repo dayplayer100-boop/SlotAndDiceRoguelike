@@ -7,6 +7,8 @@ import { isMuted, setMuted, sfx } from './game/sfx';
 import type { FxEvent, GameState } from './game/types';
 import { Bar, Modal, RelicIcon } from './components/common';
 import { CombatView } from './components/Combat';
+import { SettingsModal, UpdateModal } from './components/Settings';
+import { APP_BUILD, checkForUpdate, loadSettings, saveSettings, type Settings, type UpdateStatus } from './system/update';
 import {
   BagModal, BossClearedView, CrossroadsView, ForgeView, HelpModal, MenuView, PackView, PathView, RewardView, ShopView, SummaryView,
 } from './components/Screens';
@@ -58,6 +60,30 @@ export default function App() {
   const [ringFx, setRingFx] = useState<FxEvent[]>([]);
   const [muted, setMutedState] = useState(isMuted());
   const seen = useRef(state.eventSeq);
+  const [settings, setSettingsState] = useState<Settings>(loadSettings);
+  const [showSettings, setShowSettings] = useState(false);
+  const [upd, setUpd] = useState<UpdateStatus>({ kind: 'idle' });
+  const [updPrompt, setUpdPrompt] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const setSettings = (s: Settings) => { saveSettings(s); setSettingsState(s); };
+  const runCheck = async (prompt: boolean) => {
+    setUpd({ kind: 'checking' });
+    const r = await checkForUpdate();
+    setUpd(r);
+    setSettingsState(loadSettings());
+    if (prompt && r.kind === 'new' && r.release.build > loadSettings().dismissedBuild) setUpdPrompt(true);
+  };
+
+  // nach einem Update einmalig Hinweis zeigen; beim Start automatisch nach Updates suchen
+  useEffect(() => {
+    const s = loadSettings();
+    if (APP_BUILD > 0 && s.lastRunBuild > 0 && s.lastRunBuild < APP_BUILD) {
+      setToast(`AKTUALISIERT AUF BUILD ${APP_BUILD} ✓`);
+      setTimeout(() => setToast(null), 4000);
+    }
+    if (APP_BUILD > 0 && s.lastRunBuild !== APP_BUILD) saveSettings({ ...s, lastRunBuild: APP_BUILD });
+    if (s.autoCheck && APP_BUILD > 0) void runCheck(true);
+  }, []);
 
   // auto-save every action
   useEffect(() => {
@@ -137,7 +163,7 @@ export default function App() {
 
   let body;
   if (!inRun) {
-    body = <MenuView state={state} dispatch={dispatch} onHelp={() => setHelp(true)} onContinue={() => setView('run')} />;
+    body = <MenuView state={state} dispatch={dispatch} onHelp={() => setHelp(true)} onSettings={() => setShowSettings(true)} updateBadge={upd.kind === 'new'} onContinue={() => setView('run')} />;
   } else {
     switch (run.screen) {
       case 'combat':
@@ -179,14 +205,14 @@ export default function App() {
       >
         {inRun && !run.summary && (
           <header className="flex items-center gap-3 px-4 pt-2.5 pb-1.5">
-            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setView('menu')} aria-label="Menu">☰</button>
+            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setView('menu')} aria-label="Menü">☰</button>
             <Sprite name={ARCHETYPES[run.archetype].sprite} size={26} />
             <div className="w-44">
-              <Bar value={run.hp} max={run.maxHp} color="#63c74d" label={`HP ${fmt(Math.max(0, run.hp))}/${fmt(run.maxHp)}`} />
+              <Bar value={run.hp} max={run.maxHp} color="#63c74d" label={`LP ${fmt(Math.max(0, run.hp))}/${fmt(run.maxHp)}`} />
             </div>
             <span className="flex items-center gap-1 font-pixel text-[10px] text-gold"><Sprite name="coin" size={16} />{fmt(run.gold)}</span>
             <span className="font-pixel text-[8px] text-white/80">
-              F{run.floor} · {stageName(run.floor).toUpperCase()}
+              E{run.floor} · {stageName(run.floor).toUpperCase()}
               {run.ascension > 0 && <span className="ml-1 text-blood">A{run.ascension}</span>}
             </span>
             {run.permMult > 1 && <span className="font-pixel text-[8px] text-violet">{fmtMult(run.permMult)}</span>}
@@ -194,8 +220,11 @@ export default function App() {
             <div className="ml-auto flex max-w-[38%] gap-1.5 overflow-x-auto py-1">
               {run.relics.map((r) => <RelicIcon key={r} id={r} size={16} onClick={() => setRelicInfo(r)} />)}
             </div>
-            <button className="px-btn btn-dark px-2 py-1.5" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="Sound">{muted ? '♪̸' : '♪'}</button>
-            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setBag(true)}>BAG</button>
+            <button className="px-btn btn-dark px-2 py-1.5" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="Ton">{muted ? '♪̸' : '♪'}</button>
+            <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setBag(true)}>TASCHE</button>
+            <button className="px-btn btn-dark relative px-2 py-1.5" onClick={() => setShowSettings(true)} aria-label="Einstellungen">
+              ⚙{upd.kind === 'new' && <span className="blink absolute -right-1 -top-1 h-2.5 w-2.5 bg-gold" />}
+            </button>
           </header>
         )}
         <main className="min-h-0 flex-1">{body}</main>
@@ -226,6 +255,19 @@ export default function App() {
         {flash > 0 && <div key={flash} className="hurt-flash pointer-events-none absolute inset-0 z-20 bg-blood" />}
       </div>
       {help && <HelpModal onClose={() => setHelp(false)} />}
+      {showSettings && (
+        <SettingsModal
+          status={upd} settings={settings} muted={muted}
+          onCheck={() => void runCheck(false)}
+          onToggleAuto={() => setSettings({ ...settings, autoCheck: !settings.autoCheck })}
+          onToggleMute={() => { setMuted(!muted); setMutedState(!muted); }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+      {updPrompt && upd.kind === 'new' && !showSettings && (
+        <UpdateModal release={upd.release} onLater={() => { setSettings({ ...loadSettings(), dismissedBuild: upd.release.build }); setUpdPrompt(false); }} />
+      )}
+      {toast && <div className="card-in fixed left-1/2 top-3 z-[60] -translate-x-1/2 bg-[#3e8948] px-4 py-2 font-pixel text-[9px] text-white" style={{ boxShadow: '0 0 0 3px #140c1c' }}>{toast}</div>}
       {bag && run && <BagModal run={run} dispatch={dispatch} onClose={() => setBag(false)} />}
       {relicInfo && (
         <Modal onClose={() => setRelicInfo(null)}>
@@ -233,14 +275,14 @@ export default function App() {
             <Sprite name={RELICS[relicInfo].sprite} size={56} />
             <div className="font-pixel text-[11px] text-gold">{RELICS[relicInfo].name.toUpperCase()}</div>
             <p className="text-[11px] text-white/80">{RELICS[relicInfo].desc}</p>
-            <button className="px-btn btn-dark mt-2 w-full" onClick={() => setRelicInfo(null)}>CLOSE</button>
+            <button className="px-btn btn-dark mt-2 w-full" onClick={() => setRelicInfo(null)}>SCHLIESSEN</button>
           </div>
         </Modal>
       )}
       <div className="rotate-guard fixed inset-0 z-[70] flex-col items-center justify-center gap-4 bg-night p-8 text-center">
         <Sprite name="arrows" size={56} className="blink" />
-        <span className="font-pixel text-[11px] text-gold">ROTATE YOUR DEVICE</span>
-        <span className="text-[11px] text-white/60">Reel Rogue plays in landscape.</span>
+        <span className="font-pixel text-[11px] text-gold">GERÄT DREHEN</span>
+        <span className="text-[11px] text-white/60">Reel Rogue wird im Querformat gespielt.</span>
       </div>
     </div>
   );

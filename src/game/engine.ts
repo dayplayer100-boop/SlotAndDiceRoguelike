@@ -1,6 +1,6 @@
 import {
   ARCHETYPES, BLIGHTS, ENEMIES, FACE_INFO, FACE_POOL, FLOORS_PER_ACT, META_UPGRADES, PACK_TIERS, RELICS,
-  STORY_FLOORS, SYMBOL_BASE, SYMBOL_POOL,
+  STORY_FLOORS, SYMBOL_BASE, SYMBOL_POOL, SYMBOLS,
 } from './data';
 import { fmt, fmtMult, safe } from './format';
 import { applyRings, MAX_RING_SLOTS, RING_PRICE, RINGS, ringSellValue } from './rings';
@@ -122,7 +122,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
 
   for (const c of chains) {
     out.maxChain = Math.max(out.maxChain, c.n);
-    if (c.n >= 2) out.popups.push({ text: `COMBO x${c.n}!`, tone: c.n >= 3 ? 'crit' : 'info', big: c.n >= 3 });
+    if (c.n >= 2) out.popups.push({ text: `KOMBO x${c.n}!`, tone: c.n >= 3 ? 'crit' : 'info', big: c.n >= 3 });
     switch (c.sym) {
       case 'dagger': {
         const base = (SYMBOL_BASE.dagger + (has('whetstone') ? 1 : 0)) * lvl('dagger') + ctx.power;
@@ -134,7 +134,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
           const per = Math.ceil(base * (1 + 0.25 * (c.n - 1) + wildBonus * c.wilds));
           rawHits.push({ per, pierce: has('serrated') ? 1 : 0.5, count });
           out.edgeConsumed += out.edge;
-          out.popups.push({ text: `BARRAGE ${count} HITS`, tone: 'dmg', big: c.n >= 3 });
+          out.popups.push({ text: `HAGEL ${count} TREFFER`, tone: 'dmg', big: c.n >= 3 });
           if (!has('infinityEdge')) out.edge = 0;
         }
         break;
@@ -161,7 +161,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
         const m = 1 + amount('gem', c, SYMBOL_BASE.gem);
         chainMult *= m;
         out.gold += c.n;
-        out.popups.push({ text: `GEM ${fmtMult(m)}`, tone: 'mult', big: m >= 2 });
+        out.popups.push({ text: `JUWEL ${fmtMult(m)}`, tone: 'mult', big: m >= 2 });
         break;
       }
       case 'skull':
@@ -173,7 +173,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
         if (c.n >= 3 && has('cloverEngine')) {
           out.respins += 3;
           out.bonusCapAdd += 1;
-          out.popups.push({ text: 'CLOVER ENGINE!', tone: 'heal', big: true });
+          out.popups.push({ text: 'KLEE-MOTOR!', tone: 'heal', big: true });
         }
         break;
       case 'seven': {
@@ -189,7 +189,7 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
       }
       case 'mult':
         out.gold += Math.round(3 * c.n * (comboMult(c.n) + 0.5 * c.n));
-        out.popups.push({ text: 'WILD JACKPOT!', tone: 'gold', big: c.n >= 3 });
+        out.popups.push({ text: 'JOKER-JACKPOT!', tone: 'gold', big: c.n >= 3 });
         break;
       default:
         break;
@@ -210,8 +210,8 @@ export function resolvePayline(rawSyms: Sym[], ctx: PaylineCtx): PaylineResult {
   out.poison = safe(Math.round(out.poison));
   out.bleed = safe(Math.round(out.bleed));
   out.heal = safe(Math.round(out.heal));
-  if (out.crits > 0) out.popups.push({ text: 'CRIT!', tone: 'crit', big: true });
-  if (M >= 1.5) out.popups.push({ text: `${fmtMult(M)} MULT`, tone: 'mult', big: M >= 4 });
+  if (out.crits > 0) out.popups.push({ text: 'KRIT!', tone: 'crit', big: true });
+  if (M >= 1.5) out.popups.push({ text: `${fmtMult(M)} MULTI`, tone: 'mult', big: M >= 4 });
   return out;
 }
 
@@ -242,7 +242,7 @@ export function loopOf(floor: number) {
 
 export function stageName(floor: number) {
   const loop = loopOf(floor);
-  return loop > 0 ? `Endless ${loop}` : `Act ${actOf(floor) + 1}`;
+  return loop > 0 ? `Endlos ${loop}` : `Akt ${actOf(floor) + 1}`;
 }
 
 /** Exponential endless scaling (Balatro-style antes). */
@@ -408,7 +408,7 @@ function handle(x: Ctx, a: Action) {
       return startRun(x, a.archetype, a.ascension);
     case 'abandonRun':
       if (!s.run || s.run.summary) invalid();
-      return finishRun(x, 'death', 'Abandoned');
+      return finishRun(x, 'death', 'Aufgegeben');
     case 'toMenu':
       if (s.run && !s.run.summary) invalid();
       s.run = null;
@@ -431,7 +431,7 @@ function handle(x: Ctx, a: Action) {
       if (run.summary || !r) invalid();
       run.rings.splice(a.index, 1);
       gainGold(x, ringSellValue(r.key));
-      x.emit({ kind: 'popup', text: `SOLD +${ringSellValue(r.key)} G`, tone: 'gold', target: 'center' });
+      x.emit({ kind: 'popup', text: `VERKAUFT +${ringSellValue(r.key)} G`, tone: 'gold', target: 'center' });
       return;
     }
     case 'chooseRingReplace': {
@@ -604,7 +604,7 @@ function startCombat(x: Ctx, elite: boolean) {
   if (loop > 0 && pos === 1) {
     const b = x.pick(Object.keys(BLIGHTS));
     run.blights.push(b);
-    x.emit({ kind: 'popup', text: `BLIGHT: ${BLIGHTS[b].name.toUpperCase()}`, tone: 'hurt', target: 'center', big: true });
+    x.emit({ kind: 'popup', text: `FLUCH: ${BLIGHTS[b].name.toUpperCase()}`, tone: 'hurt', target: 'center', big: true });
   }
   const kind: Enemy['kind'] = isBossFloor(run.floor) ? 'boss' : elite ? 'elite' : 'normal';
   const def = x.pick(ENEMIES[act % 3][kind]);
@@ -627,7 +627,7 @@ function startCombat(x: Ctx, elite: boolean) {
     enemy, turn: 0, dice: [], strips, reels: strips.map(() => ({ pos: 0, locked: false, forced: null })),
     locks: 0, nudges: 0, respins: 0, fired: false, bonusFires: 0, bonusCap: 2, edge: x.has('sharpMind') ? 3 : 0, power: 0, turnMult: 1,
     firesThisCombat: 0, nudgesUsed: 0, playerBlock: 0, playerPoison: 0, playerWeak: blightStacks(run, 'cursed'), rollKey: 0, spinKey: 0,
-    log: [`${def.name} appears!`],
+    log: [`${def.name} erscheint!`],
   };
   run.screen = 'combat';
   startPlayerTurn(x);
@@ -666,9 +666,9 @@ function startPlayerTurn(x: Ctx) {
   c.playerBlock = x.has('barricade') ? Math.floor(c.playerBlock / 2) : 0;
   if (c.playerPoison > 0) {
     run.hp -= c.playerPoison;
-    x.emit({ kind: 'popup', text: `-${fmt(c.playerPoison)} PSN`, tone: 'poison', target: 'player' });
+    x.emit({ kind: 'popup', text: `-${fmt(c.playerPoison)} GIFT`, tone: 'poison', target: 'player' });
     c.playerPoison--;
-    if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Poison');
+    if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Gift');
   }
   c.locks = 1 + (x.has('clamp') ? 1 : 0);
   c.nudges = 1 + (x.has('gear') ? 1 : 0);
@@ -685,7 +685,7 @@ function heal(x: Ctx, v: number) {
   const run = x.run;
   const before = run.hp;
   run.hp = Math.min(run.maxHp, run.hp + v);
-  if (run.hp > before) x.emit({ kind: 'popup', text: `+${fmt(run.hp - before)} HP`, tone: 'heal', target: 'player' });
+  if (run.hp > before) x.emit({ kind: 'popup', text: `+${fmt(run.hp - before)} LP`, tone: 'heal', target: 'player' });
 }
 
 function gainGold(x: Ctx, v: number) {
@@ -717,12 +717,12 @@ function useDie(x: Ctx, index: number) {
     }
     case 'fire': {
       const dealt = dealToEnemy(x, safe(Math.round(v * pm)), 1);
-      pop(`-${fmt(dealt)} FIRE`, 'dmg', 'enemy');
+      pop(`-${fmt(dealt)} FEUER`, 'dmg', 'enemy');
       break;
     }
     case 'skull': {
       const dealt = dealToEnemy(x, safe(Math.round(c.enemy.maxHp * (v / 100) * pm)), 1);
-      pop(`EXECUTE -${fmt(dealt)}`, 'dmg', 'enemy');
+      pop(`HINRICHTUNG -${fmt(dealt)}`, 'dmg', 'enemy');
       break;
     }
     case 'blk':
@@ -740,11 +740,11 @@ function useDie(x: Ctx, index: number) {
       break;
     case 'poison':
       c.enemy.poison += v;
-      pop(`+${v} PSN`, 'poison', 'enemy');
+      pop(`+${v} GIFT`, 'poison', 'enemy');
       break;
     case 'bleed':
       c.enemy.bleed += v;
-      pop(`+${v} BLEED`, 'dmg', 'enemy');
+      pop(`+${v} BLUT`, 'dmg', 'enemy');
       break;
     case 'heal':
       heal(x, v);
@@ -768,11 +768,11 @@ function useDie(x: Ctx, index: number) {
       break;
     case 'xmult':
       c.turnMult = safe(c.turnMult * (1 + v / 100));
-      pop(`TURN ${fmtMult(c.turnMult)}`, 'mult');
+      pop(`ZUG ${fmtMult(c.turnMult)}`, 'mult');
       break;
     case 'power':
       c.power += v;
-      pop(`+${v} POWER`, 'dmg', 'player');
+      pop(`+${v} KRAFT`, 'dmg', 'player');
       break;
     case 'reroll':
       rollDice(x, c, true, index);
@@ -788,12 +788,12 @@ function useDie(x: Ctx, index: number) {
           cs.splice(cs.indexOf('blank'), 1);
           c.reels[i].pos %= cs.length;
         }
-        pop(`REEL ${i + 1}: BLANK PURGED`, 'mult');
+        pop(`WALZE ${i + 1}: NIETE ENTFERNT`, 'mult');
       } else {
         const i = x.int(run.reels.length);
         run.reels[i].strip.push('gem');
         c.strips[i].push('gem');
-        pop(`REEL ${i + 1}: +GEM`, 'mult');
+        pop(`WALZE ${i + 1}: +JUWEL`, 'mult');
       }
       break;
     }
@@ -815,9 +815,9 @@ function slotDie(x: Ctx, index: number, reel: number) {
   if (d.face.kind === 'infuse' || x.has('infuser')) {
     run.reels[reel].strip.push(sym);
     c.strips[reel].push(sym);
-    x.emit({ kind: 'popup', text: `INFUSED! +${sym.toUpperCase()}`, tone: 'mult', target: 'center' });
+    x.emit({ kind: 'popup', text: `INFUNDIERT! +${SYMBOLS[sym].name.toUpperCase()}`, tone: 'mult', target: 'center' });
   } else {
-    x.emit({ kind: 'popup', text: 'FORCED!', tone: 'info', target: 'center' });
+    x.emit({ kind: 'popup', text: 'ERZWUNGEN!', tone: 'info', target: 'center' });
   }
 }
 
@@ -865,7 +865,7 @@ function fire(x: Ctx) {
     }
     if (rr.selfDamage > 0) {
       run.hp -= rr.selfDamage;
-      x.emit({ kind: 'popup', text: `-${rr.selfDamage} PACT`, tone: 'hurt', target: 'player' });
+      x.emit({ kind: 'popup', text: `-${rr.selfDamage} PAKT`, tone: 'hurt', target: 'player' });
     }
     if (res.mult * rr.factor > run.stats.highestMult) run.stats.highestMult = safe(res.mult * rr.factor);
   }
@@ -893,7 +893,7 @@ function fire(x: Ctx) {
   if (total > 0) x.emit({ kind: 'popup', text: `-${fmt(total)}`, tone: 'dmg', target: 'enemy', big: total >= 15, delay: cascade });
   if (res.block > 0) x.emit({ kind: 'popup', text: `+${fmt(res.block)} BLK`, tone: 'block', target: 'player' });
   if (res.gold > 0) x.emit({ kind: 'popup', text: `+${fmt(res.gold)} G`, tone: 'gold', target: 'player' });
-  if (res.poison > 0) x.emit({ kind: 'popup', text: `+${fmt(res.poison)} PSN`, tone: 'poison', target: 'enemy' });
+  if (res.poison > 0) x.emit({ kind: 'popup', text: `+${fmt(res.poison)} GIFT`, tone: 'poison', target: 'enemy' });
   const bigHit = total >= Math.max(15, c.enemy.maxHp * 0.2);
   if (bigHit || res.crits > 0) x.emit({ kind: 'shake', big: total >= c.enemy.maxHp * 0.35 || res.crits > 1, delay: cascade });
   if (res.crits > 0) {
@@ -901,8 +901,8 @@ function fire(x: Ctx) {
     if (x.has('ascendant')) run.permMult = safe(run.permMult * 1.05 ** res.crits);
     growRings(x, 'infinity', 0.25 * res.crits);
   }
-  if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Blood Pact');
-  c.log.unshift(`${syms.join(' ')} → ${fmt(total)} dmg`);
+  if (run.hp <= 0 && !tryPhoenix(x)) return finishRun(x, 'death', 'Blutpakt');
+  c.log.unshift(`${syms.join(' ')} → ${fmt(total)} Schaden`);
   c.log.length = Math.min(c.log.length, 6);
   c.reels.forEach((r) => (r.forced = null));
   if (checkEnemyDeath(x)) return;
@@ -927,7 +927,7 @@ function checkEnemyDeath(x: Ctx): boolean {
   const glass = run.rings.findIndex((r) => r.key === 'glass');
   if (glass >= 0 && x.rnd() < 0.15) {
     run.rings.splice(glass, 1);
-    x.emit({ kind: 'popup', text: 'GLASS CANNON SHATTERED!', tone: 'hurt', target: 'center', big: true });
+    x.emit({ kind: 'popup', text: 'GLASKANONE ZERBROCHEN!', tone: 'hurt', target: 'center', big: true });
   }
   const freePack: PackKind = c.enemy.kind === 'boss' ? 'relic' : c.enemy.kind === 'elite' ? 'mythic' : x.rnd() < 0.5 ? 'dice' : 'reel';
   run.reward = { gold: g, freePack };
@@ -949,7 +949,7 @@ function endTurn(x: Ctx) {
     const dmg = safe(e.poison * ticks);
     e.hp = safe(e.hp - dmg);
     run.stats.damageDealt = safe(run.stats.damageDealt + dmg);
-    x.emit({ kind: 'popup', text: `-${fmt(dmg)} PSN`, tone: 'poison', target: 'enemy' });
+    x.emit({ kind: 'popup', text: `-${fmt(dmg)} GIFT`, tone: 'poison', target: 'enemy' });
     e.poison = Math.max(0, e.poison - 1);
     if (checkEnemyDeath(x)) return;
   }
@@ -963,7 +963,7 @@ function endTurn(x: Ctx) {
     const per = intentDamage(e, v, run.ascension);
     e.charged = false;
     const total = applyHit(player, per, 0, hits);
-    x.emit({ kind: 'popup', text: total > 0 ? `-${fmt(total)}` : 'BLOCKED!', tone: 'hurt', target: 'player', big: total >= 12 });
+    x.emit({ kind: 'popup', text: total > 0 ? `-${fmt(total)}` : 'GEBLOCKT!', tone: 'hurt', target: 'player', big: total >= 12 });
     if (total > 0) x.emit({ kind: 'flash' });
     if (total >= 12) x.emit({ kind: 'shake', big: total >= 20 });
   };
@@ -981,7 +981,7 @@ function endTurn(x: Ctx) {
       break;
     case 'charge':
       e.charged = true;
-      x.emit({ kind: 'popup', text: 'CHARGING!', tone: 'crit', target: 'enemy' });
+      x.emit({ kind: 'popup', text: 'LÄDT AUF!', tone: 'crit', target: 'enemy' });
       break;
     case 'heal': {
       const v = Math.round(e.maxHp * (intent.v / 100) * 0.8);
@@ -994,7 +994,7 @@ function endTurn(x: Ctx) {
       if (intent.debuff === 'poison') c.playerPoison += Math.round((intent.v + Math.floor(ascensionMods(run.ascension).dmgAdd / 2)) * Math.sqrt(e.dmgMul));
       if (intent.debuff === 'jam') {
         for (let i = 0; i < intent.v; i++) c.strips[x.int(c.strips.length)].push('blank');
-        x.emit({ kind: 'popup', text: `JAMMED +${intent.v} BLANK`, tone: 'hurt', target: 'center' });
+        x.emit({ kind: 'popup', text: `BLOCKIERT +${intent.v} NIETE`, tone: 'hurt', target: 'center' });
       }
       break;
   }
@@ -1019,7 +1019,7 @@ function collectReward(x: Ctx) {
     const interest = Math.min(25, Math.floor(run.gold * 0.1));
     if (interest > 0) {
       gainGold(x, interest);
-      x.emit({ kind: 'popup', text: `INTEREST +${interest} G`, tone: 'gold', target: 'center' });
+      x.emit({ kind: 'popup', text: `ZINSEN +${interest} G`, tone: 'gold', target: 'center' });
     }
   }
   const wasBoss = run.combat?.enemy.kind === 'boss';
@@ -1113,7 +1113,7 @@ function buy(x: Ctx, id: ShopItem['id']) {
       if (run.ringSlots >= MAX_RING_SLOTS) invalid();
       charge(x, id);
       run.ringSlots++;
-      x.emit({ kind: 'popup', text: `RING SLOTS ${run.ringSlots}!`, tone: 'crit', target: 'center' });
+      x.emit({ kind: 'popup', text: `RINGPLÄTZE ${run.ringSlots}!`, tone: 'crit', target: 'center' });
       return;
     case 'pedestal1':
     case 'pedestal2':
@@ -1263,7 +1263,7 @@ function chooseDie(x: Ctx, dieId: string) {
       f0.kind === 'blank' ? { kind: 'atk', v: 3 } : f0.v > 0 ? { ...f0, v: f0.kind === 'xmult' ? f0.v + 10 : f0.v + 1 } : f0,
     );
     run.pending = null;
-    x.emit({ kind: 'popup', text: 'DIE UPGRADED!', tone: 'crit', target: 'center' });
+    x.emit({ kind: 'popup', text: 'WÜRFEL VERBESSERT!', tone: 'crit', target: 'center' });
     return;
   }
   if (p.kind === 'fuseDice') {
@@ -1278,7 +1278,7 @@ function chooseDie(x: Ctx, dieId: string) {
     run.dice = run.dice.filter((d) => d.id !== dieId);
     run.pending = null;
     run.forgeUsed = true;
-    x.emit({ kind: 'popup', text: 'DICE FUSED!', tone: 'crit', target: 'center', big: true });
+    x.emit({ kind: 'popup', text: 'WÜRFEL VERSCHMOLZEN!', tone: 'crit', target: 'center', big: true });
     return;
   }
   invalid();
@@ -1306,7 +1306,7 @@ function fuseSymbol(x: Ctx, sym: Sym) {
   run.symLevels[sym] = (run.symLevels[sym] ?? 0) + 1;
   run.pending = null;
   run.forgeUsed = true;
-  x.emit({ kind: 'popup', text: `${sym.toUpperCase()} LV ${run.symLevels[sym]}!`, tone: 'crit', target: 'center', big: true });
+  x.emit({ kind: 'popup', text: `${SYMBOLS[sym].name.toUpperCase()} ST ${run.symLevels[sym]}!`, tone: 'crit', target: 'center', big: true });
 }
 
 function chooseFace(x: Ctx, faceIndex: number) {
@@ -1394,7 +1394,7 @@ function tryPhoenix(x: Ctx): boolean {
   if (i < 0) return false;
   run.rings.splice(i, 1);
   run.hp = Math.ceil(run.maxHp * 0.5);
-  x.emit({ kind: 'popup', text: 'PHOENIX REBIRTH!', tone: 'heal', target: 'center', big: true });
+  x.emit({ kind: 'popup', text: 'PHÖNIX-WIEDERGEBURT!', tone: 'heal', target: 'center', big: true });
   x.emit({ kind: 'shake', big: true });
   return true;
 }

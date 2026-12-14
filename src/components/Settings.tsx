@@ -1,0 +1,70 @@
+import { Modal, Title } from './common';
+import { APP_BUILD, openExternal, type Release, type Settings, type UpdateStatus } from '../system/update';
+
+function fmtDate(iso: string) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function ReleaseBox({ r }: { r: Release }) {
+  return (
+    <div className="bg-ink px-3 py-2 text-[10px] leading-snug" style={{ boxShadow: '0 0 0 2px #140c1c' }}>
+      <div className="font-pixel text-[8px] text-gold">BUILD {r.build}{r.date ? ` · ${fmtDate(r.date)}` : ''}</div>
+      {r.notes && <p className="mt-1 max-h-24 overflow-y-auto whitespace-pre-line text-white/70">{r.notes}</p>}
+    </div>
+  );
+}
+
+export function UpdateModal({ release, onLater }: { release: Release; onLater: () => void }) {
+  return (
+    <Modal onClose={onLater}>
+      <div className="flex flex-col gap-3">
+        <Title className="text-[13px]">UPDATE VERFÜGBAR!</Title>
+        <span className="text-[11px] text-white/70">Installiert: Build {APP_BUILD || 'dev'} → Neu: Build {release.build}</span>
+        <ReleaseBox r={release} />
+        <div className="flex gap-2">
+          <button className="px-btn btn-dark flex-1" onClick={onLater}>SPÄTER</button>
+          <button className="px-btn glow flex-1" onClick={() => openExternal(release.apkUrl ?? release.pageUrl)}>HERUNTERLADEN</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function SettingsModal({ status, settings, muted, onCheck, onToggleAuto, onToggleMute, onClose }: {
+  status: UpdateStatus; settings: Settings; muted: boolean;
+  onCheck: () => void; onToggleAuto: () => void; onToggleMute: () => void; onClose: () => void;
+}) {
+  return (
+    <Modal onClose={onClose} wide>
+      <Title className="mb-3 text-[13px]">EINSTELLUNGEN</Title>
+      <div className="grid grid-cols-2 gap-4 text-[11px]">
+        <div className="flex flex-col gap-2">
+          <span className="font-pixel text-[9px] text-cyan">VERSION</span>
+          <span className="text-white/80">Installiert: Build {APP_BUILD || 'dev (lokal)'}</span>
+          <span className="text-white/55">Zuletzt geprüft: {settings.lastChecked ? fmtDate(new Date(settings.lastChecked).toISOString()) : 'noch nie'}</span>
+          <button className="px-btn btn-violet" disabled={status.kind === 'checking'} onClick={onCheck}>
+            {status.kind === 'checking' ? 'PRÜFE…' : 'NACH UPDATES SUCHEN'}
+          </button>
+          {status.kind === 'new' && (
+            <>
+              <span className="font-pixel text-[9px] text-gold blink">NEUES UPDATE: BUILD {status.release.build}</span>
+              <ReleaseBox r={status.release} />
+              <button className="px-btn glow" onClick={() => openExternal(status.release.apkUrl ?? status.release.pageUrl)}>HERUNTERLADEN</button>
+            </>
+          )}
+          {status.kind === 'current' && <span className="text-[#63c74d]">✓ Du hast die neueste Version.</span>}
+          {status.kind === 'current' && status.release && <ReleaseBox r={status.release} />}
+          {status.kind === 'error' && <span className="text-blood">✗ {status.message}</span>}
+        </div>
+        <div className="flex flex-col gap-2">
+          <span className="font-pixel text-[9px] text-cyan">OPTIONEN</span>
+          <button className="px-btn btn-dark" onClick={onToggleAuto}>AUTO-UPDATE-CHECK: {settings.autoCheck ? 'AN' : 'AUS'}</button>
+          <button className="px-btn btn-dark" onClick={onToggleMute}>TON: {muted ? 'AUS' : 'AN'}</button>
+          <span className="text-[10px] text-white/45">Beim Start wird automatisch nach neuen Versionen gesucht und eine Nachricht angezeigt.</span>
+        </div>
+      </div>
+      <button className="px-btn btn-dark mt-4 w-full" onClick={onClose}>SCHLIESSEN</button>
+    </Modal>
+  );
+}
