@@ -3,9 +3,11 @@ export type Sym =
 
 export type MachineId = 'classic' | 'jeweler' | 'lucky' | 'stars' | 'bomber' | 'skull';
 
-export interface Reel {
+export type ComboId = 'single' | 'pair' | 'twoPair' | 'rainbow' | 'triple' | 'set' | 'fullHouse' | 'four' | 'five';
+
+export interface Tile {
   id: string;
-  strip: Sym[];
+  sym: Sym;
 }
 
 export interface RingInst {
@@ -16,36 +18,23 @@ export interface RingInst {
 
 /** Ein Schritt der Wertung – die Oberfläche spielt sie nacheinander ab. */
 export type ScoreStep = (
-  | { kind: 'sym'; reel: number; points: number; text?: string }
-  | { kind: 'chain'; from: number; to: number; text: string; mult: number }
+  | { kind: 'combo'; combo: ComboId; text: string }
+  | { kind: 'sym'; tile: number; points: number; text?: string } // tile = Index in den gespielten Symbolen
   | { kind: 'ring'; index: number; text: string }
   | { kind: 'info'; text: string }
-  | { kind: 'line'; total: number }
-) & { p: number; m: number; ln?: number }; // Punkte/Multi nach diesem Schritt; ln = Index in SpinResult.lines
+) & { p: number; m: number }; // Punkte und Multi nach diesem Schritt
 
-/** Wertung einer Gewinnlinie. */
-export interface LineResult {
-  id: string;
-  rows: number[]; // Reihe je Walze: 0 oben, 1 Mitte, 2 unten
-  line: Sym[];
-  points: number;
-  mult: number;
-  total: number;
-}
-
-export interface SpinResult {
-  line: Sym[]; // Mittellinie
-  lines: LineResult[];
+export interface PlayResult {
+  played: Tile[];
+  scoring: number[]; // Indizes der wertenden Symbole
+  combo: ComboId;
   points: number;
   mult: number;
   total: number;
   steps: ScoreStep[];
   gold: number;
-  extraSpins: number;
+  extraPlays: number;
   jackpot: boolean;
-  /** Punkte/Multi direkt nach den Symbolen (vor den Ringen) – für die Anzeige. */
-  basePoints: number;
-  baseMult: number;
 }
 
 export interface BossRule {
@@ -58,31 +47,29 @@ export interface BossRule {
 export interface Play {
   target: number;
   score: number;
-  spinsLeft: number;
-  spinsUsed: number;
-  strips: Sym[][];
-  /** Positionen der Walzen; null = dreht gerade. */
-  stops: (number | null)[];
-  spinning: boolean;
-  spinKey: number;
-  speed: number; // Felder pro Sekunde
+  plays: number; // übrige Spielzüge
+  playsUsed: number;
+  redraws: number; // übrige Neu-Drehs
+  handSize: number;
+  deck: Tile[]; // Nachziehstapel (oben = Ende)
+  discard: Tile[];
+  hand: Tile[];
+  dealKey: number;
   rule: BossRule | null;
-  last: SpinResult | null;
+  last: PlayResult | null;
   jackpots: number;
-  /** Explodierte Bomben [Walze, Feld], die beim nächsten Dreh verschwinden. */
-  boom: [number, number][];
 }
 
-export type PackKind = 'symbol' | 'ring' | 'relic';
+export type PackKind = 'symbol' | 'ring' | 'relic' | 'plan';
 
 export type PackOption =
   | { kind: 'symbol'; sym: Sym; count: number }
   | { kind: 'ring'; ring: string }
-  | { kind: 'relic'; relic: string };
+  | { kind: 'relic'; relic: string }
+  | { kind: 'plan'; combo: ComboId };
 
 export type Pending =
-  | { kind: 'symbolTarget'; sym: Sym; count: number }
-  | { kind: 'removeSymbol'; itemId: string; reelId?: string }
+  | { kind: 'removeSymbol'; itemId: string }
   | { kind: 'upgradeSymbol'; itemId: string }
   | { kind: 'ringReplace'; ring: string; itemId?: string };
 
@@ -90,7 +77,8 @@ export type ShopItem =
   | { id: string; kind: 'ring'; ring: string; price: number; sold: boolean }
   | { id: string; kind: 'relic'; relic: string; price: number; sold: boolean }
   | { id: string; kind: 'pack'; pack: PackKind; price: number; sold: boolean }
-  | { id: string; kind: 'service'; service: 'remove' | 'upgrade' | 'slot' | 'line' | 'reel'; price: number; sold: boolean };
+  | { id: string; kind: 'plan'; combo: ComboId; price: number; sold: boolean }
+  | { id: string; kind: 'service'; service: 'remove' | 'upgrade' | 'slot' | 'hand'; price: number; sold: boolean };
 
 export type RunScreen = 'play' | 'cleared' | 'shop' | 'pack' | 'gameover' | 'victory';
 
@@ -105,7 +93,7 @@ export interface RunStats {
 
 export interface Payout {
   base: number;
-  spins: number;
+  spins: number; // übrige Spielzüge
   interest: number;
   total: number;
 }
@@ -121,10 +109,11 @@ export interface Run {
   ascension: number;
   level: number; // 1-basiert, 3 pro Akt
   gold: number;
-  reels: Reel[];
+  bag: Sym[]; // alle Symbole des Automaten
+  handSize: number;
+  comboLv: Partial<Record<ComboId, number>>;
   rings: RingInst[];
   ringSlots: number;
-  lines: string[]; // aktive Gewinnlinien (LINES)
   relics: string[];
   symLevels: Partial<Record<Sym, number>>;
   permMult: number;

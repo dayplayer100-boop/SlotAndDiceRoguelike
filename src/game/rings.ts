@@ -1,8 +1,10 @@
-import type { RingInst, Sym } from './types';
+import type { ComboId, RingInst, Sym } from './types';
 
 export interface RingCtx {
-  line: Sym[];
-  chains: number[]; // Kettenlängen (2+)
+  line: Sym[]; // gewertete Symbole
+  played: Sym[]; // alle gespielten Symbole
+  combo: ComboId;
+  chains: number[]; // Gruppengrößen der Kombo (2+)
   firstSpin: boolean;
   lastSpin: boolean;
   gold: number;
@@ -31,20 +33,26 @@ const per = (s: Sym, k: number, kind: 'p' | 'm'): RingDef['apply'] => (c) => {
 export const RINGS: Record<string, RingDef> = {
   copper: { name: 'Kupferreif', rarity: 0, short: '+20 P', desc: '+20 Punkte.', apply: () => ({ p: 20 }) },
   iron: { name: 'Eisenreif', rarity: 0, short: '+4 M', desc: '+4 Multi.', apply: () => ({ m: 4 }) },
-  cherryRing: { name: 'Kirschring', rarity: 0, short: '+3 M/KIR', desc: '+3 Multi je Kirsche auf der Linie.', apply: per('cherry', 3, 'm') },
-  lemonRing: { name: 'Zitronenring', rarity: 0, short: '+15 P/ZIT', desc: '+15 Punkte je Zitrone auf der Linie.', apply: per('lemon', 15, 'p') },
-  bellRing: { name: 'Glockenring', rarity: 0, short: '+3 M/GLO', desc: '+3 Multi je Glocke auf der Linie.', apply: per('bell', 3, 'm') },
-  coinRing: { name: 'Münzring', rarity: 0, short: '+1 G/MÜN', desc: '+1 Gold und +8 Punkte je Münze auf der Linie.', apply: (c) => (count(c, 'coin') ? { p: 8 * count(c, 'coin'), gold: count(c, 'coin') } : null) },
-  pair: { name: 'Paarring', rarity: 0, short: '+6 M PAAR', desc: '+6 Multi, wenn eine Kette auf der Linie liegt.', apply: (c) => (c.chains.length ? { m: 6 } : null) },
-  clover: { name: 'Kleeblattring', rarity: 0, short: '+2 M/KLEE', desc: '+2 Multi je Klee auf der Linie.', apply: per('clover', 2, 'm') },
-  opener: { name: 'Eröffner', rarity: 0, short: '×2 1.DREH', desc: 'Multi ×2 beim ersten Dreh jeder Ebene.', apply: (c) => (c.firstSpin ? { x: 2 } : null) },
-  closer: { name: 'Schlussglocke', rarity: 1, short: '×3 LETZTER', desc: 'Multi ×3 beim letzten Dreh einer Ebene.', apply: (c) => (c.lastSpin ? { x: 3 } : null) },
-  blankEater: { name: 'Nietenfresser', rarity: 0, short: '+15 P/NIE', desc: '+15 Punkte je Niete – Trostpreis.', apply: per('blank', 15, 'p') },
-  triple: { name: 'Drillingsring', rarity: 1, short: '×2 3ER', desc: 'Multi ×2 bei einer Kette aus 3 oder mehr.', apply: (c) => (c.chains.some((n) => n >= 3) ? { x: 2 } : null) },
-  colorful: { name: 'Bunter Reif', rarity: 1, short: '+2 M/ART', desc: '+2 Multi je verschiedenem Symbol auf der Linie.', apply: (c) => ({ m: 2 * new Set(c.line.filter((y) => y !== 'blank')).size }) },
+  cherryRing: { name: 'Kirschring', rarity: 0, short: '+3 M/KIR', desc: '+3 Multi je Kirsche gewertet.', apply: per('cherry', 3, 'm') },
+  lemonRing: { name: 'Zitronenring', rarity: 0, short: '+15 P/ZIT', desc: '+15 Punkte je Zitrone gewertet.', apply: per('lemon', 15, 'p') },
+  bellRing: { name: 'Glockenring', rarity: 0, short: '+3 M/GLO', desc: '+3 Multi je Glocke gewertet.', apply: per('bell', 3, 'm') },
+  coinRing: { name: 'Münzring', rarity: 0, short: '+1 G/MÜN', desc: '+1 Gold und +8 Punkte je Münze gewertet.', apply: (c) => (count(c, 'coin') ? { p: 8 * count(c, 'coin'), gold: count(c, 'coin') } : null) },
+  pair: { name: 'Paarring', rarity: 0, short: '+6 M PAAR', desc: '+6 Multi bei Paar oder besser.', apply: (c) => (c.combo !== 'single' ? { m: 6 } : null) },
+  twins: { name: 'Zwillingsband', rarity: 0, short: '+40 P 2PAAR', desc: '+40 Punkte bei Doppelpaar oder Volles Haus.', apply: (c) => (c.combo === 'twoPair' || c.combo === 'fullHouse' ? { p: 40 } : null) },
+  rainbowRing: { name: 'Prisma', rarity: 1, short: '×3 BUNT', desc: 'Multi ×3 bei Bunter Reihe.', apply: (c) => (c.combo === 'rainbow' ? { x: 3 } : null) },
+  setRing: { name: 'Sammlerstück', rarity: 1, short: '×3 SAMML', desc: 'Multi ×3 bei Sammlung.', apply: (c) => (c.combo === 'set' ? { x: 3 } : null) },
+  clover: { name: 'Kleeblattring', rarity: 0, short: '+2 M/KLEE', desc: '+2 Multi je Klee gewertet.', apply: per('clover', 2, 'm') },
+  opener: { name: 'Eröffner', rarity: 0, short: '×2 1.ZUG', desc: 'Multi ×2 beim ersten Zug jeder Ebene.', apply: (c) => (c.firstSpin ? { x: 2 } : null) },
+  closer: { name: 'Schlussglocke', rarity: 1, short: '×3 LETZTER', desc: 'Multi ×3 beim letzten Zug einer Ebene.', apply: (c) => (c.lastSpin ? { x: 3 } : null) },
+  blankEater: { name: 'Nietenfresser', rarity: 0, short: '+20 P/NIE', desc: '+20 Punkte je mitgespielter Niete.', apply: (c) => {
+    const n = c.played.filter((y) => y === 'blank').length;
+    return n ? { p: 20 * n } : null;
+  } },
+  triple: { name: 'Drillingsring', rarity: 1, short: '×2 3ER', desc: 'Multi ×2 bei Drilling, Volles Haus, Vierling oder Fünfling.', apply: (c) => (['triple', 'fullHouse', 'four', 'five'].includes(c.combo) ? { x: 2 } : null) },
+  colorful: { name: 'Bunter Reif', rarity: 1, short: '+2 M/ART', desc: '+2 Multi je verschiedenem Symbol gewertet.', apply: (c) => ({ m: 2 * new Set(c.line.filter((y) => y !== 'blank')).size }) },
   goldRing: { name: 'Goldring', rarity: 1, short: '+1 M/5G', desc: '+1 Multi je 5 Gold, das du besitzt.', apply: (c) => (c.gold >= 5 ? { m: Math.floor(c.gold / 5) } : null) },
-  gemBand: { name: 'Diamantband', rarity: 1, short: '+4 M/DIA', desc: '+4 Multi je Diamant auf der Linie.', apply: per('gem', 4, 'm') },
-  sevens: { name: 'Siebenerring', rarity: 1, short: '×7 2×7', desc: 'Multi ×7, wenn mindestens 2 Sieben auf der Linie liegen.', apply: (c) => (count(c, 'seven') >= 2 ? { x: 7 } : null) },
+  gemBand: { name: 'Diamantband', rarity: 1, short: '+4 M/DIA', desc: '+4 Multi je Diamant gewertet.', apply: per('gem', 4, 'm') },
+  sevens: { name: 'Siebenerring', rarity: 1, short: '×7 2×7', desc: 'Multi ×7, wenn mindestens 2 Sieben gewertet werden.', apply: (c) => (count(c, 'seven') >= 2 ? { x: 7 } : null) },
   gambler: { name: 'Zockerring', rarity: 1, short: '×3 / ×0.5', desc: 'Münzwurf: Multi ×3 oder ×0.5.', apply: (c) => ({ x: c.rand < 0.5 ? 3 : 0.5 }) },
   growing: { name: 'Wachsender Reif', rarity: 1, short: 'WÄCHST', desc: 'Startet bei +1 Multi, wächst nach jeder geschafften Ebene um +1.', growing: true, apply: (_c, r) => ({ m: 1 + r.grow }) },
   collector: { name: 'Sammlerring', rarity: 1, short: 'WÄCHST', desc: '+15 Punkte je geöffnetem Booster-Pack.', growing: true, apply: (_c, r) => (r.grow ? { p: 15 * r.grow } : null) },
@@ -53,8 +61,8 @@ export const RINGS: Record<string, RingDef> = {
   mirror: { name: 'Spiegelring', rarity: 2, short: 'KOPIE ▶', desc: 'Kopiert den Ring rechts daneben.' },
   voidRing: { name: 'Leerenreif', rarity: 2, short: '×LEERE', desc: 'Multi ×(1 + 1 je freiem Ringplatz).', apply: () => null },
   golden: { name: 'Goldener Schnitt', rarity: 2, short: '×1.6^LINKS', desc: 'Multi ×1.6 je Ring links davon.', apply: () => null },
-  fullHouse: { name: 'Volltreffer', rarity: 2, short: '×5 VOLL', desc: 'Multi ×5, wenn die ganze Linie eine einzige Kette ist.', apply: (c) => (c.chains.length === 1 && c.chains[0] === c.line.length ? { x: 5 } : null) },
-  heartbeat: { name: 'Herzschlag', rarity: 2, short: '+1 DREH', desc: '+1 Dreh in jeder Ebene.' },
+  fullHouse: { name: 'Volltreffer', rarity: 2, short: '×3 GROSS', desc: 'Multi ×3 bei Volles Haus, Vierling oder Fünfling.', apply: (c) => (['fullHouse', 'four', 'five'].includes(c.combo) ? { x: 3 } : null) },
+  heartbeat: { name: 'Herzschlag', rarity: 2, short: '+1 ZUG', desc: '+1 Spielzug in jeder Ebene.' },
   eternity: { name: 'Ewigkeitsreif', rarity: 3, short: 'WÄCHST', desc: 'Multi ×1.5, +0.5 je geschaffter Boss-Ebene.', growing: true, apply: (_c, r) => ({ x: 1.5 + r.grow }) },
   king: { name: 'Königsring', rarity: 3, short: '×2/MYTH', desc: 'Multi ×2 je mythischem Ring (auch sich selbst).', apply: (c) => ({ x: 2 ** c.mythics }) },
   singularity: { name: 'Singularität', rarity: 3, short: 'QUADRAT', desc: 'Quadriert den Multi-Faktor aller Ringe links davon.', apply: () => null },

@@ -1,6 +1,6 @@
 /**
- * Prozedurale Chiptune-Musik (WebAudio, keine Audiodateien). 4 eigene Tracks mit Teilen A/B/C,
- * Arrangement über ~2–3 Minuten und Variationen pro Durchlauf (Echo-Stimme, Arpeggio-Muster, Drum-Fills).
+ * Prozedurale Musik (WebAudio, keine Audiodateien). Weicher Synthwave/Lo-Fi-Klang: gefilterte Leads,
+ * Flächen, Sub-Bass, sanfte Drums, Hall + Echo. 4 eigene Tracks mit Teilen A/B/C und Variationen pro Durchlauf.
  */
 import { audioCtx } from './sfx';
 
@@ -36,35 +36,35 @@ interface Track {
 
 export const TRACKS: Record<TrackId, Track> = {
   menu: {
-    title: 'Neonwalzen',
-    bpm: 112,
+    title: 'Leuchtreklame',
+    bpm: 100,
     bass: 'pulse',
     arp: 'up',
     echo: true,
     swing: 0,
-    kick: 'x.....x...x.....',
+    kick: 'x.........x.....',
     snare: '....x.......x...',
     hat: '..x...x...x...x.',
     sections: {
       A: {
-        chords: ['Am', 'F', 'C', 'G'],
-        lead: ['E5 - - A5 G5 - E5 D5', 'C5 - - - A4 - C5 D5', 'E5 - G5 - E5 D5 C5 -', 'D5 - - B4 - - . .'],
+        chords: ['FM7', 'Em7', 'Dm7', 'CM7'],
+        lead: ['A5 - C6 - E6 - - D6', 'B5 - - G5 - - E5 -', 'F5 - A5 - C6 - B5 A5', 'G5 - - - E5 - - .'],
       },
       A2: {
-        chords: ['Am', 'F', 'C', 'G'],
-        lead: ['E5 - - A5 G5 - E5 D5', 'C5 - - - A4 - C5 D5', 'E5 - G5 - A5 - C6 -', 'B5 - G5 - D5 - E5 -'],
+        chords: ['FM7', 'Em7', 'Dm7', 'CM7'],
+        lead: ['A5 - C6 - E6 - - D6', 'B5 - - G5 - - E5 -', 'F5 - A5 - D6 - C6 B5', 'C6 - - - - - . .'],
       },
       B: {
-        chords: ['F', 'G', 'Em', 'Am'],
-        lead: ['A5 - - G5 F5 - E5 -', 'D5 - E5 F5 G5 - - .', 'B5 - - A5 G5 - E5 -', 'A5 - - - . . E5 G5'],
+        chords: ['Am7', 'FM7', 'Dm7', 'G'],
+        lead: ['E5 . E5 G5 - A5 - -', 'C6 - - A5 - - G5 -', 'F5 . F5 A5 - C6 - B5', 'B5 - - - D6 - - .'],
       },
       C: {
-        chords: ['Dm', 'Am', 'Dm', 'E'],
-        lead: ['. . . . . . . .', '. . . . . . . .', 'F5 - E5 - D5 - C5 -', 'B4 - - - G#4 - B4 -'],
+        chords: ['FM7', 'Em7', 'FM7', 'G'],
+        lead: ['. . . . . . . .', '. . . . . . . .', '. . . . . . . .', '. . . . . . . .'],
       },
     },
     arrangement: [
-      { s: 'C', drums: 'none', lead: false },
+      { s: 'C', drums: 'none' },
       { s: 'C', drums: 'light' },
       { s: 'A' },
       { s: 'A2' },
@@ -72,107 +72,70 @@ export const TRACKS: Record<TrackId, Track> = {
       { s: 'A2' },
       { s: 'C', drums: 'light' },
       { s: 'B' },
-      { s: 'A' },
-      { s: 'B', lead: false },
+      { s: 'A2', lead: false },
     ],
   },
   battle: {
-    title: 'Dolchhagel',
-    bpm: 138,
+    title: 'Glückssträhne',
+    bpm: 116,
     bass: 'drive',
     arp: 'stab',
-    echo: false,
-    swing: 0,
+    echo: true,
+    swing: 0.08,
     kick: 'x...x...x...x...',
-    snare: '....x.......x..x',
-    hat: 'x.x.x.x.x.x.x.x.',
+    snare: '....x.......x...',
+    hat: '..x...x...x...xx',
     sections: {
       A: {
-        chords: ['Em', 'C', 'G', 'D'],
-        lead: ['E5 . E5 G5 . B5 A5 G5', 'E5 - . . G5 - E5 D5', 'D5 . D5 G5 . B5 A5 G5', 'F#5 - - E5 D5 - . .'],
+        chords: ['Am7', 'D7', 'FM7', 'E7'],
+        lead: ['C6 - A5 - E5 . G5 A5', 'F#5 - - A5 - - D5 -', 'E5 - F5 - A5 - C6 -', 'B5 - - G#5 - - . .'],
       },
       A2: {
-        chords: ['Em', 'C', 'G', 'D'],
-        lead: ['E5 . E5 G5 . B5 A5 G5', 'E5 - . . G5 - E5 D5', 'D5 . D5 G5 . B5 A5 G5', 'F#5 - A5 - B5 - D6 -'],
+        chords: ['Am7', 'D7', 'FM7', 'E7'],
+        lead: ['C6 - A5 - E5 . G5 A5', 'F#5 - - A5 - - D5 -', 'E5 - F5 - A5 - C6 -', 'E6 - D6 - B5 - G#5 -'],
       },
       B: {
-        chords: ['Am', 'C', 'Em', 'D'],
-        lead: ['C6 - B5 A5 - G5 E5 -', 'G5 - - - E5 - G5 A5', 'B5 - - A5 G5 - F#5 E5', 'F#5 - - - D5 - F#5 -'],
+        chords: ['Dm7', 'G7', 'CM7', 'FM7'],
+        lead: ['F5 . F5 A5 - C6 - -', 'B5 - - - G5 - F5 -', 'E5 . E5 G5 - B5 - -', 'A5 - - - - - . .'],
       },
       C: {
-        chords: ['C', 'D', 'Em', 'Em'],
-        lead: ['G4 - C5 - E5 - G5 -', 'F#5 - - - D5 - A4 -', 'B4 - E5 - G5 - B5 -', 'B5 - - - - - . .'],
+        chords: ['Dm7', 'Am7', 'FM7', 'E7'],
+        lead: ['. . . . . . . .', '. . . . . . . .', 'A4 - C5 - E5 - A5 -', 'G#5 - - - E5 - - .'],
       },
     },
     arrangement: [
-      { s: 'A', lead: false, drums: 'light' },
+      { s: 'C', lead: false, drums: 'light' },
       { s: 'A' },
       { s: 'A2' },
       { s: 'B' },
       { s: 'C', drums: 'light' },
       { s: 'A2' },
       { s: 'B' },
-      { s: 'C' },
-      { s: 'A', lead: false },
+      { s: 'B', lead: false },
     ],
   },
   boss: {
-    title: 'Die Bank gewinnt immer',
-    bpm: 150,
+    title: 'Hohe Einsätze',
+    bpm: 124,
     bass: 'gallop',
     arp: 'updown',
-    echo: false,
-    swing: 0,
-    kick: 'x..x..x.x..x..x.',
-    snare: '....x.......x.xx',
-    hat: 'xxx.xxx.xxx.xxx.',
-    sections: {
-      A: {
-        chords: ['Dm', 'Bb', 'Gm', 'A'],
-        lead: ['D5 - A4 - D5 E5 F5 -', 'F5 - E5 D5 - - . .', 'G5 - D5 - G5 A5 Bb5 -', 'A5 - C#6 - A5 - E5 -'],
-      },
-      B: {
-        chords: ['Dm', 'C', 'Bb', 'A'],
-        lead: ['A5 - - G5 F5 - E5 D5', 'E5 - - - C5 - E5 G5', 'F5 - - E5 D5 - Bb4 -', 'C#5 - E5 - A5 - - -'],
-      },
-      C: {
-        chords: ['Gm', 'Dm', 'Eb', 'A'],
-        lead: ['G4 - Bb4 - D5 - G5 -', 'F5 - - - D5 - A4 -', 'Eb5 - G5 - Bb5 - G5 -', 'A5 - - - - . A4 .'],
-      },
-    },
-    arrangement: [
-      { s: 'A', lead: false, drums: 'light' },
-      { s: 'A' },
-      { s: 'B' },
-      { s: 'A' },
-      { s: 'C' },
-      { s: 'C', lead: false },
-      { s: 'B' },
-      { s: 'A' },
-    ],
-  },
-  lounge: {
-    title: 'Hinterzimmer',
-    bpm: 96,
-    bass: 'walk',
-    arp: 'eighths',
     echo: true,
-    swing: 0.18,
-    kick: 'x.......x.......',
+    swing: 0,
+    kick: 'x...x...x...x...',
     snare: '....x.......x...',
-    hat: 'x.x.x.x.x.x.x.x.',
+    hat: 'x.x.x.x.x.x.x.xx',
     sections: {
       A: {
-        chords: ['FM7', 'Dm7', 'Gm7', 'C7'],
-        lead: ['A5 - - C6 - A5 G5 -', 'F5 - - - D5 - F5 A5', 'Bb5 - - A5 G5 - F5 -', 'E5 - - - G5 - - .'],
+        chords: ['Cm', 'Ab', 'Eb', 'Bb'],
+        lead: ['G5 - - G5 Ab5 - G5 -', 'Eb5 - - - C5 - Eb5 -', 'G5 - Bb5 - G5 - Eb5 -', 'F5 - - - D5 - - .'],
       },
       B: {
-        chords: ['BbM7', 'Am7', 'Gm7', 'C7'],
-        lead: ['D6 - - C6 Bb5 - A5 -', 'C6 - - - A5 - E5 -', 'F5 - G5 - A5 - Bb5 -', 'C6 - - - - - . .'],
+        chords: ['Ab', 'Bb', 'Gm', 'Cm'],
+        lead: ['C6 - - Bb5 Ab5 - G5 -', 'F5 - G5 - Bb5 - - .', 'D6 - - C6 Bb5 - G5 -', 'C6 - - - - - . .'],
       },
       C: {
-        chords: ['Dm7', 'Am7', 'BbM7', 'C7'],
-        lead: ['F5 - - - . . . .', 'E5 - - - . . . .', 'D5 - - - F5 - - -', 'G5 - - - E5 - C5 -'],
+        chords: ['Fm', 'Cm', 'Ab', 'G'],
+        lead: ['. . . . . . . .', '. . . . . . . .', 'Ab4 - C5 - Eb5 - Ab5 -', 'G5 - - - B4 - D5 -'],
       },
     },
     arrangement: [
@@ -181,10 +144,42 @@ export const TRACKS: Record<TrackId, Track> = {
       { s: 'B' },
       { s: 'A' },
       { s: 'C' },
-      { s: 'B', lead: false },
+      { s: 'B' },
+      { s: 'A', lead: false },
+    ],
+  },
+  lounge: {
+    title: 'Feierabend',
+    bpm: 84,
+    bass: 'walk',
+    arp: 'eighths',
+    echo: true,
+    swing: 0.22,
+    kick: 'x.........x.....',
+    snare: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    sections: {
+      A: {
+        chords: ['EbM7', 'Cm7', 'Fm7', 'Bb7'],
+        lead: ['G5 - - Bb5 - G5 F5 -', 'Eb5 - - - C5 - Eb5 G5', 'Ab5 - - G5 F5 - Eb5 -', 'D5 - - - F5 - - .'],
+      },
+      B: {
+        chords: ['AbM7', 'Gm7', 'Fm7', 'Bb7'],
+        lead: ['C6 - - Bb5 Ab5 - G5 -', 'Bb5 - - - G5 - D5 -', 'Eb5 - F5 - G5 - Ab5 -', 'Bb5 - - - - - . .'],
+      },
+      C: {
+        chords: ['Cm7', 'Fm7', 'AbM7', 'Bb7'],
+        lead: ['. . . . . . . .', '. . . . . . . .', '. . . . . . . .', '. . . . . . . .'],
+      },
+    },
+    arrangement: [
+      { s: 'C', drums: 'light' },
+      { s: 'A' },
       { s: 'B' },
       { s: 'A' },
-      { s: 'C', drums: 'light' },
+      { s: 'C' },
+      { s: 'B' },
+      { s: 'A', lead: false },
     ],
   },
 };
@@ -229,66 +224,108 @@ const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
 let master: GainNode | null = null;
 let echoIn: GainNode | null = null;
-let pulse25: PeriodicWave | null = null;
-let pulse12: PeriodicWave | null = null;
+let echoDelay: DelayNode | null = null;
+let verbIn: GainNode | null = null;
 let noiseBuf: AudioBuffer | null = null;
-
-function pulseWave(c: AudioContext, duty: number) {
-  const n = 32;
-  const re = new Float32Array(n);
-  const im = new Float32Array(n);
-  for (let k = 1; k < n; k++) im[k] = (2 / (k * Math.PI)) * Math.sin(k * Math.PI * duty);
-  return c.createPeriodicWave(re, im);
-}
 
 function setup(c: AudioContext) {
   if (master) return;
   master = c.createGain();
   master.gain.value = 0;
-  master.connect(c.destination);
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  comp.ratio.value = 3;
+  const tone = c.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.value = 9000;
+  master.connect(tone).connect(comp).connect(c.destination);
+  // Hall: künstliche Impulsantwort
+  const len = Math.floor(c.sampleRate * 2.2);
+  const ir = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  }
+  const verb = c.createConvolver();
+  verb.buffer = ir;
+  verbIn = c.createGain();
+  verbIn.gain.value = 0.35;
+  verbIn.connect(verb).connect(master);
+  // Echo
   echoIn = c.createGain();
-  echoIn.gain.value = 0.28;
-  const d = c.createDelay(1);
-  d.delayTime.value = 0.32;
+  echoIn.gain.value = 0.22;
+  echoDelay = c.createDelay(1.5);
+  echoDelay.delayTime.value = 0.45;
   const fb = c.createGain();
-  fb.gain.value = 0.32;
-  echoIn.connect(d);
-  d.connect(fb).connect(d);
-  d.connect(master);
-  pulse25 = pulseWave(c, 0.25);
-  pulse12 = pulseWave(c, 0.125);
+  fb.gain.value = 0.3;
+  const damp = c.createBiquadFilter();
+  damp.type = 'lowpass';
+  damp.frequency.value = 2200;
+  echoIn.connect(echoDelay);
+  echoDelay.connect(damp).connect(fb).connect(echoDelay);
+  damp.connect(master);
   noiseBuf = c.createBuffer(1, c.sampleRate * 0.5, c.sampleRate);
   const data = noiseBuf.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 }
 
-function tone(c: AudioContext, t: number, f: number, dur: number, vol: number, wave: PeriodicWave | OscillatorType, echo = false, vib = false) {
-  const o = c.createOscillator();
+interface Voice {
+  waves: OscillatorType[];
+  detune: number; // Cent zwischen den Oszillatoren
+  cut: number; // Filter-Grundfrequenz (Hz)
+  env: number; // Filterhub (× cut)
+  q: number;
+  atk: number;
+  rel: number;
+  verb: number;
+}
+const LEAD: Voice = { waves: ['sawtooth', 'triangle'], detune: 9, cut: 900, env: 2.6, q: 3, atk: 0.02, rel: 0.18, verb: 0.5 };
+const PAD: Voice = { waves: ['sawtooth', 'sawtooth'], detune: 14, cut: 700, env: 0.6, q: 0.7, atk: 0.35, rel: 0.6, verb: 0.9 };
+const PLUCK: Voice = { waves: ['square'], detune: 0, cut: 1400, env: 2, q: 4, atk: 0.003, rel: 0.12, verb: 0.6 };
+const BASS: Voice = { waves: ['sine', 'triangle'], detune: 0, cut: 420, env: 0.8, q: 1, atk: 0.008, rel: 0.08, verb: 0 };
+
+function note(c: AudioContext, t: number, f: number, dur: number, vol: number, v: Voice, echo = false, vib = false) {
+  const flt = c.createBiquadFilter();
+  flt.type = 'lowpass';
+  flt.Q.value = v.q;
+  flt.frequency.setValueAtTime(v.cut, t);
+  flt.frequency.linearRampToValueAtTime(v.cut * (1 + v.env), t + Math.min(0.06, dur * 0.3) + v.atk);
+  flt.frequency.exponentialRampToValueAtTime(v.cut, t + Math.max(0.1, dur));
   const g = c.createGain();
-  if (typeof wave === 'string') o.type = wave as OscillatorType;
-  else o.setPeriodicWave(wave);
-  o.frequency.setValueAtTime(f, t);
-  if (vib && dur > 0.3) {
-    const lfo = c.createOscillator();
-    const lg = c.createGain();
-    lfo.frequency.value = 5.5;
-    lg.gain.setValueAtTime(0, t);
-    lg.gain.linearRampToValueAtTime(f * 0.012, t + dur * 0.6);
-    lfo.connect(lg).connect(o.frequency);
-    lfo.start(t);
-    lfo.stop(t + dur + 0.05);
-  }
+  const end = t + dur + v.rel;
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(vol, t + 0.008);
-  g.gain.setValueAtTime(vol * 0.8, t + Math.max(0.01, dur - 0.04));
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(master!);
+  g.gain.linearRampToValueAtTime(vol, t + v.atk);
+  g.gain.setValueAtTime(vol * 0.85, t + Math.max(v.atk + 0.01, dur));
+  g.gain.exponentialRampToValueAtTime(0.0001, end);
+  flt.connect(g).connect(master!);
+  if (v.verb && verbIn) {
+    const s = c.createGain();
+    s.gain.value = v.verb;
+    g.connect(s).connect(verbIn);
+  }
   if (echo && echoIn) g.connect(echoIn);
-  o.start(t);
-  o.stop(t + dur + 0.02);
+  v.waves.forEach((w, i) => {
+    const o = c.createOscillator();
+    o.type = w;
+    o.frequency.setValueAtTime(f, t);
+    o.detune.value = (i - (v.waves.length - 1) / 2) * v.detune;
+    if (vib && dur > 0.35) {
+      const lfo = c.createOscillator();
+      const lg = c.createGain();
+      lfo.frequency.value = 5;
+      lg.gain.setValueAtTime(0, t);
+      lg.gain.linearRampToValueAtTime(f * 0.008, t + dur * 0.7);
+      lfo.connect(lg).connect(o.frequency);
+      lfo.start(t);
+      lfo.stop(end + 0.05);
+    }
+    o.connect(flt);
+    o.start(t);
+    o.stop(end + 0.05);
+  });
 }
 
-function noise(c: AudioContext, t: number, dur: number, vol: number, filter: BiquadFilterType, freq: number) {
+function noise(c: AudioContext, t: number, dur: number, vol: number, filter: BiquadFilterType, freq: number, verb = 0) {
   const s = c.createBufferSource();
   s.buffer = noiseBuf;
   const f = c.createBiquadFilter();
@@ -298,6 +335,11 @@ function noise(c: AudioContext, t: number, dur: number, vol: number, filter: Biq
   g.gain.setValueAtTime(vol, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f).connect(g).connect(master!);
+  if (verb && verbIn) {
+    const sg = c.createGain();
+    sg.gain.value = verb;
+    g.connect(sg).connect(verbIn);
+  }
   s.start(t);
   s.stop(t + dur + 0.02);
 }
@@ -305,13 +347,28 @@ function noise(c: AudioContext, t: number, dur: number, vol: number, filter: Biq
 function kick(c: AudioContext, t: number, vol: number) {
   const o = c.createOscillator();
   const g = c.createGain();
-  o.frequency.setValueAtTime(150, t);
-  o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+  o.type = 'sine';
+  o.frequency.setValueAtTime(120, t);
+  o.frequency.exponentialRampToValueAtTime(44, t + 0.14);
   g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
   o.connect(g).connect(master!);
   o.start(t);
-  o.stop(t + 0.18);
+  o.stop(t + 0.3);
+}
+
+function snare(c: AudioContext, t: number, vol: number) {
+  noise(c, t, 0.16, vol, 'bandpass', 1500, 0.6);
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(220, t);
+  o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+  g.gain.setValueAtTime(vol * 0.6, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+  o.connect(g).connect(master!);
+  o.start(t);
+  o.stop(t + 0.12);
 }
 
 // ------------------------------------------------------------------ Sequencer
@@ -365,42 +422,49 @@ function scheduleStep(c: AudioContext, tr: Track, t: number) {
   const stepDur = 60 / tr.bpm / 4;
   const alt = pos.loop % 2 === 1;
   const drums = part.drums ?? 'full';
-  // ---- Lead (+ Echo-Stimme in jedem 2. Durchlauf)
+  // ---- Fläche: ein Akkord pro Takt
+  if (st === 0) {
+    const bar = stepDur * 16;
+    chord.iv.forEach((iv) => note(c, t, hz(57 + ((chord.root + iv + 3) % 12)), bar * 0.92, 0.02, PAD));
+  }
+  // ---- Lead (+ Oktav-Echo in jedem 2. Durchlauf)
   if (part.lead !== false) {
     for (const n of parseBar(sec.lead[pos.bar])) {
       if (n.step !== st) continue;
-      const dur = n.len * stepDur * 0.95;
-      tone(c, t, hz(n.midi), dur, 0.11, pulse25!, tr.echo, true);
-      if (alt) tone(c, t + stepDur * 3, hz(n.midi - 12), dur * 0.8, 0.045, pulse12!);
+      const dur = n.len * stepDur * 0.9;
+      note(c, t, hz(n.midi), dur, 0.07, LEAD, tr.echo, true);
+      if (alt) note(c, t, hz(n.midi - 12), dur, 0.025, PLUCK);
     }
   }
   // ---- Bass
   if (part.bass !== false) {
-    const r = 36 + chord.root; // C2-Oktave
+    const r = 36 + chord.root;
     const fifth = r + 7;
     const b = tr.bass;
-    if (b === 'pulse' && [0, 6, 8, 14].includes(st)) tone(c, t, hz(st === 14 ? r + 12 : r), stepDur * 1.8, 0.16, 'triangle');
-    if (b === 'drive' && st % 2 === 0) tone(c, t, hz(st % 8 === 6 ? r + 12 : r), stepDur * 1.7, 0.16, 'triangle');
-    if (b === 'gallop' && [0, 3, 4, 7, 8, 11, 12, 15].includes(st)) tone(c, t, hz(st >= 12 && pos.bar === 3 ? fifth : r), stepDur * 0.9, 0.17, 'triangle');
+    if (b === 'pulse' && [0, 6, 10].includes(st)) note(c, t, hz(r), stepDur * (st === 0 ? 5 : 3), 0.2, BASS);
+    if (b === 'drive' && st % 2 === 0 && st % 4 !== 0) note(c, t, hz(st === 14 ? r + 12 : r), stepDur * 1.6, 0.18, BASS);
+    if (b === 'drive' && st % 4 === 0) note(c, t, hz(r), stepDur * 0.9, 0.12, BASS);
+    if (b === 'gallop' && st % 2 === 0) note(c, t, hz(st >= 12 && pos.bar === 3 ? fifth : r), stepDur * 1.5, st % 4 === 2 ? 0.19 : 0.13, BASS);
     if (b === 'walk' && st % 4 === 0) {
       const seq = [r, r + chord.iv[1], fifth, r + (chord.iv[3] ?? 12)];
-      tone(c, t, hz(seq[st / 4]), stepDur * 3.6, 0.16, 'triangle');
+      note(c, t, hz(seq[st / 4]), stepDur * 3.4, 0.2, BASS);
     }
   }
-  // ---- Arpeggio
+  // ---- Arpeggio / Akzente
   if (part.arp !== false) {
     const notes = chord.iv.map((iv) => 60 + chord.root + iv);
     const seq = tr.arp === 'updown' || (alt && tr.arp === 'up') ? [...notes, ...notes.slice(1, -1).reverse()] : notes;
-    if (tr.arp === 'up' || tr.arp === 'updown') tone(c, t, hz(seq[st % seq.length] + (st >= 8 && alt ? 12 : 0)), stepDur * 0.9, 0.028, pulse12!);
-    if (tr.arp === 'stab' && (st === 2 || st === 6 || st === 10 || st === 14)) notes.forEach((m) => tone(c, t, hz(m), stepDur * 0.8, 0.022, pulse12!));
-    if (tr.arp === 'eighths' && st % 2 === 0) tone(c, t, hz(notes[(st / 2) % notes.length] + 12), stepDur * 1.6, 0.025, pulse12!, tr.echo);
+    if ((tr.arp === 'up' || tr.arp === 'updown') && st % 2 === 0)
+      note(c, t, hz(seq[(st / 2) % seq.length] + 12), stepDur * 1.2, 0.022, PLUCK, tr.echo);
+    if (tr.arp === 'stab' && (st === 3 || st === 10)) notes.forEach((m) => note(c, t, hz(m), stepDur * 1.2, 0.016, PLUCK, true));
+    if (tr.arp === 'eighths' && st % 4 === 2) note(c, t, hz(notes[(Math.floor(st / 4) + pos.bar) % notes.length] + 12), stepDur * 1.5, 0.022, PLUCK, true);
   }
   // ---- Drums (+ Fill im letzten Takt jedes Teils)
   if (drums !== 'none') {
-    const fill = pos.bar === 3 && st >= 12 && drums === 'full';
-    if (tr.kick[st] === 'x' && (drums === 'full' || st % 8 === 0)) kick(c, t, 0.5);
-    if ((tr.snare[st] === 'x' && drums === 'full') || fill) noise(c, t, 0.12, fill ? 0.16 : 0.2, 'bandpass', 1800);
-    if (tr.hat[st] === 'x') noise(c, t, 0.035, drums === 'full' ? 0.07 : 0.04, 'highpass', 7000);
+    const fill = pos.bar === 3 && st >= 13 && drums === 'full' && pos.part % 2 === 1;
+    if (tr.kick[st] === 'x' && (drums === 'full' || st === 0)) kick(c, t, 0.42);
+    if ((tr.snare[st] === 'x' && drums === 'full') || fill) snare(c, t, fill ? 0.08 : 0.12);
+    if (tr.hat[st] === 'x') noise(c, t, st % 4 === 2 ? 0.06 : 0.03, drums === 'full' ? 0.035 : 0.02, 'highpass', 8500);
   }
 }
 
@@ -442,6 +506,7 @@ export function playMusic(id: TrackId) {
   const startNew = () => {
     current = id;
     pos = { part: 0, bar: 0, step: 0, loop: 0, next: c.currentTime + 0.08 };
+    echoDelay!.delayTime.setValueAtTime((60 / TRACKS[id].bpm) * 0.75, c.currentTime);
     master!.gain.cancelScheduledValues(c.currentTime);
     master!.gain.setValueAtTime(0, c.currentTime);
     master!.gain.linearRampToValueAtTime(volume * 0.9, c.currentTime + 0.8);

@@ -1,11 +1,14 @@
-import { ACTS_TO_WIN, BASE_SPINS, BOSS_RULES, LEVELS_PER_ACT, LINE_ORDER, LINES, MACHINES, MAX_REELS, MAX_RING_SLOTS, RELICS, SYMBOL_POOL } from './data';
+import {
+  ACTS_TO_WIN, BASE_PLAYS, BASE_REDRAWS, BOSS_RULES, COMBO_ORDER, HAND_SIZE, LEVELS_PER_ACT, MACHINES, MAX_HAND, MAX_PLAY,
+  MAX_RING_SLOTS, RELICS, SYMBOL_POOL,
+} from './data';
 import { applyRings, RING_PRICE, RINGS } from './rings';
-import { scoreLine } from './score';
+import { scoreHand } from './score';
 import type {
-  FxEvent, GameState, LineResult, MachineId, Meta, PackKind, PackOption, Play, Run, ScoreStep, ShopItem, SpinResult, Sym,
+  ComboId, FxEvent, GameState, MachineId, Meta, PackKind, PackOption, Play, PlayResult, Run, ShopItem, Sym, Tile,
 } from './types';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export const SAVE_KEY = 'reelrogue.save.v1';
 
 // ================================================================ Kurven
@@ -15,6 +18,7 @@ export const posInAct = (level: number) => ((level - 1) % LEVELS_PER_ACT) + 1;
 export const isBoss = (level: number) => posInAct(level) === LEVELS_PER_ACT;
 export const LEVEL_NAMES = ['Kleine Ebene', 'Große Ebene', 'Boss-Ebene'];
 export const FINAL_LEVEL = ACTS_TO_WIN * LEVELS_PER_ACT;
+export const MIN_BAG = 10;
 
 /** Glatt gerundete Zahl (2–3 signifikante Stellen). */
 function nice(v: number) {
@@ -25,13 +29,8 @@ function nice(v: number) {
 
 export function targetFor(level: number, ascension = 0) {
   const a = actOf(level);
-  const grow = a <= ACTS_TO_WIN ? 2.15 ** (a - 1) : 2.15 ** (ACTS_TO_WIN - 1) * 3 ** (a - ACTS_TO_WIN);
-  return nice(60 * grow * [1, 1.5, 2.2][posInAct(level) - 1] * (1 + 0.2 * ascension));
-}
-
-/** Felder pro Sekunde, mit denen die Walzen laufen. */
-export function speedFor(level: number, relics: string[], fast: boolean) {
-  return Math.round((2 + 0.18 * Math.min(actOf(level) - 1, 12)) * (relics.includes('slowmo') ? 0.75 : 1) * (fast ? 2 : 1) * 100) / 100;
+  const grow = a <= ACTS_TO_WIN ? 2.3 ** (a - 1) : 2.3 ** (ACTS_TO_WIN - 1) * 3 ** (a - ACTS_TO_WIN);
+  return nice(150 * grow * [1, 1.5, 2.1][posInAct(level) - 1] * (1 + 0.2 * ascension));
 }
 
 // ================================================================ Zustand
@@ -48,8 +47,8 @@ export type Action =
   | { type: 'startRun'; machine: MachineId; ascension: number }
   | { type: 'abandonRun' }
   | { type: 'toMenu' }
-  | { type: 'spin' }
-  | { type: 'stopReel'; reel: number; pos: number }
+  | { type: 'playHand'; ids: string[] }
+  | { type: 'redraw'; ids: string[] }
   | { type: 'collect' }
   | { type: 'buy'; id: string }
   | { type: 'reroll' }
@@ -58,7 +57,6 @@ export type Action =
   | { type: 'leaveShop' }
   | { type: 'pickOption'; index: number }
   | { type: 'skipPack' }
-  | { type: 'chooseReel'; reelId: string }
   | { type: 'chooseSymbol'; index: number }
   | { type: 'chooseSymType'; sym: Sym }
   | { type: 'chooseRingReplace'; index: number }
@@ -83,6 +81,13 @@ class Ctx {
   pick<T>(a: T[]): T {
     return a[this.int(a.length)];
   }
+  shuffle<T>(a: T[]) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = this.int(i + 1);
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
   emit(e: Omit<FxEvent, 'id'>) {
     this.s.eventSeq++;
     this.s.events.push({ id: this.s.eventSeq, ...e });
@@ -94,9 +99,6 @@ class Ctx {
   }
   has(r: string) {
     return this.run.relics.includes(r);
-  }
-  ring(k: string) {
-    return this.run.rings.some((r) => r.key === k);
   }
   nid(p: string) {
     this.run.idSeq++;
@@ -132,10 +134,10 @@ function handle(x: Ctx, a: Action) {
       if (s.run && !s.run.summary) invalid();
       s.run = null;
       return;
-    case 'spin':
-      return spin(x);
-    case 'stopReel':
-      return stopReel(x, a.reel, a.pos);
+    case 'playHand':
+      return playHand(x, a.ids);
+    case 'redraw':
+      return redraw(x, a.ids);
     case 'collect':
       return collect(x);
     case 'buy':
@@ -152,7 +154,7 @@ function handle(x: Ctx, a: Action) {
     case 'moveRing': {
       const run = x.run;
       const { from, to } = a;
-      if (!run.rings[from] || to < 0 || to >= run.rings.length || run.play?.spinning) invalid();
+      if (!run.rings[from] || to < 0 || to >= run.rings.length) invalid();
       const [r] = run.rings.splice(from, 1);
       run.rings.splice(to, 0, r);
       return;
@@ -166,8 +168,6 @@ function handle(x: Ctx, a: Action) {
     case 'skipPack':
       if (x.run.screen !== 'pack' || x.run.pending) invalid();
       return finishPack(x);
-    case 'chooseReel':
-      return chooseReel(x, a.reelId);
     case 'chooseSymbol':
       return chooseSymbol(x, a.index);
     case 'chooseSymType':
@@ -186,21 +186,21 @@ function handle(x: Ctx, a: Action) {
     case 'cancelPending': {
       const run = x.run;
       if (!run.pending) invalid();
-      const fromPack = run.screen === 'pack' && run.pending.kind !== 'removeSymbol' && run.pending.kind !== 'upgradeSymbol';
+      const fromPack = run.screen === 'pack' && run.pending.kind === 'ringReplace';
       run.pending = null;
       if (fromPack) finishPack(x);
       return;
     }
     case 'endless': {
       const run = x.run;
-      if (run.screen !== 'victory') invalid();
+      if (run.screen !== 'victory' || run.summary) invalid();
       run.endless = true;
       makeShop(x);
       run.screen = 'shop';
       return;
     }
     case 'cashOut':
-      if (x.run.screen !== 'victory') invalid();
+      if (x.run.screen !== 'victory' || x.run.summary) invalid();
       return finishRun(x, x.run.endless ? 'cashout' : 'victory');
     case 'buyMachine': {
       const m = s.meta;
@@ -221,154 +221,132 @@ function startRun(x: Ctx, id: MachineId, ascension: number) {
   if (!s.meta.unlocked.includes(id) || ascension < 0 || ascension > s.meta.maxAscension) invalid();
   const def = MACHINES[id];
   s.run = {
-    machine: id, ascension, level: 1, gold: 4, reels: [], rings: [], ringSlots: 5, lines: ['mid'], relics: [...def.relics], symLevels: {}, permMult: 1,
-    endless: false, screen: 'play', play: null, payout: null, shop: [], rerolls: 0, pack: null, pending: null,
-    stats: { bestSpin: 0, bestMult: 0, spins: 0, jackpots: 0, goldEarned: 0, packsOpened: 0 }, summary: null, idSeq: 0,
+    machine: id, ascension, level: 1, gold: 4, bag: [...def.bag], handSize: HAND_SIZE, comboLv: {}, rings: [], ringSlots: 5,
+    relics: [...def.relics], symLevels: {}, permMult: 1, endless: false, screen: 'play', play: null, payout: null, shop: [], rerolls: 0,
+    pack: null, pending: null, stats: { bestSpin: 0, bestMult: 0, spins: 0, jackpots: 0, goldEarned: 0, packsOpened: 0 }, summary: null, idSeq: 0,
   };
   const run = s.run;
-  for (const strip of def.reels) run.reels.push({ id: x.nid('r'), strip: [...strip] });
   if (def.ring) run.rings.push({ uid: x.nid('g'), key: def.ring, grow: 0 });
   s.meta.runs++;
   startLevel(x);
 }
 
-export function spinsFor(run: Run, short: boolean) {
-  return BASE_SPINS + (run.relics.includes('spare') ? 1 : 0) + (run.rings.some((r) => r.key === 'heartbeat') ? 1 : 0) - (short ? 1 : 0)
+export function playsFor(run: Run, short: boolean) {
+  return BASE_PLAYS + (run.relics.includes('spare') ? 1 : 0) + (run.rings.some((r) => r.key === 'heartbeat') ? 1 : 0) - (short ? 1 : 0)
     - (run.ascension >= 6 && isBoss(run.level) ? 1 : 0);
 }
 
 function startLevel(x: Ctx) {
   const run = x.run;
   const rule = isBoss(run.level) ? { ...x.pick(BOSS_RULES) } : null;
-  const strips = run.reels.map((r) => [...r.strip]);
-  if (rule?.id === 'blanks') for (const st of strips) st.push('blank', 'blank');
-  if (rule?.id === 'ban') {
-    const syms = [...new Set(run.reels.flatMap((r) => r.strip))].filter((y) => y !== 'blank' && y !== 'wild');
-    rule.sym = x.pick(syms);
-  }
+  const syms = [...run.bag];
+  if (rule?.id === 'blanks') syms.push(...Array<Sym>(5).fill('blank'));
+  if (rule?.id === 'ban') rule.sym = x.pick([...new Set(run.bag)].filter((y) => y !== 'blank' && y !== 'wild'));
   const play: Play = {
     target: targetFor(run.level, run.ascension),
     score: 0,
-    spinsLeft: spinsFor(run, rule?.id === 'short'),
-    spinsUsed: 0,
-    strips,
-    stops: strips.map((st) => x.int(st.length)),
-    spinning: false,
-    spinKey: 0,
-    speed: speedFor(run.level, run.relics, rule?.id === 'fast'),
+    plays: playsFor(run, rule?.id === 'short'),
+    playsUsed: 0,
+    redraws: rule?.id === 'noRedraw' ? 0 : BASE_REDRAWS + (x.has('hourglass') ? 1 : 0),
+    handSize: Math.max(5, Math.min(MAX_HAND + 1, run.handSize + (x.has('wide') ? 1 : 0) - (rule?.id === 'small' ? 2 : 0))),
+    deck: x.shuffle(syms.map((sym) => ({ id: x.nid('t'), sym }))),
+    discard: [],
+    hand: [],
+    dealKey: 0,
     rule,
     last: null,
     jackpots: 0,
-    boom: [],
   };
   run.play = play;
   run.payout = null;
   run.screen = 'play';
+  draw(x, false);
 }
 
-function spin(x: Ctx) {
+/** Hand bis zur Handgröße auffüllen; leerer Stapel → Ablage wird neu gemischt. */
+function draw(x: Ctx, magnet: boolean) {
+  const p = x.run.play!;
+  while (p.hand.length < p.handSize) {
+    if (p.deck.length === 0) {
+      if (p.discard.length === 0) break;
+      p.deck = x.shuffle(p.discard);
+      p.discard = [];
+    }
+    let k = p.deck.length - 1;
+    if (magnet) {
+      const want = new Set<Sym>(p.hand.map((t) => t.sym).filter((y) => y !== 'blank'));
+      for (let j = p.deck.length - 1; j >= Math.max(0, p.deck.length - 3); j--) {
+        if (want.has(p.deck[j].sym)) {
+          k = j;
+          break;
+        }
+      }
+    }
+    p.hand.push(p.deck.splice(k, 1)[0]);
+  }
+  p.dealKey++;
+}
+
+function takeFromHand(p: Play, ids: string[]) {
+  if (ids.length < 1 || ids.length > MAX_PLAY || new Set(ids).size !== ids.length) invalid();
+  const tiles = ids.map((id) => p.hand.find((t) => t.id === id) ?? invalid());
+  p.hand = p.hand.filter((t) => !ids.includes(t.id));
+  return tiles;
+}
+
+function redraw(x: Ctx, ids: string[]) {
   const run = x.run;
   const p = run.play;
-  if (run.screen !== 'play' || !p || p.spinning || p.spinsLeft <= 0) invalid();
-  // explodierte Bomben verschwinden erst jetzt, damit die Wertung sie noch zeigt
-  for (const [i, k] of [...(p.boom ?? [])].sort((a, b) => b[1] - a[1])) {
-    const st = p.strips[i];
-    if (st && st[k] === 'bomb' && st.length > 3) st.splice(k, 1);
-  }
-  p.boom = [];
-  p.spinning = true;
-  p.stops = p.strips.map(() => null);
-  p.spinKey++;
-  p.spinsLeft--;
-  p.spinsUsed++;
+  if (run.screen !== 'play' || !p || p.redraws <= 0 || p.plays <= 0) invalid();
+  const tiles = takeFromHand(p, ids);
+  p.discard.push(...tiles);
+  p.redraws--;
   p.last = null;
+  draw(x, x.has('magnet'));
 }
 
-function stopReel(x: Ctx, reel: number, pos: number) {
+function safeRound(v: number) {
+  return Number.isFinite(v) ? Math.round(v) : Number.MAX_VALUE;
+}
+
+function playHand(x: Ctx, ids: string[]) {
   const run = x.run;
   const p = run.play;
-  if (run.screen !== 'play' || !p || !p.spinning || p.stops[reel] !== null || p.stops[reel] === undefined) invalid();
-  const st = p.strips[reel];
-  if (!Number.isInteger(pos)) invalid();
-  let at = ((pos % st.length) + st.length) % st.length;
-  // Magnet: rastet auf das Symbol der linken Nachbarin ein, wenn es direkt daneben liegt
-  const left = reel > 0 ? p.stops[reel - 1] : null;
-  if (x.has('magnet') && left !== null && left !== undefined) {
-    const want = p.strips[reel - 1][left];
-    if (want !== 'blank' && st[at] !== want) {
-      if (st[(at + 1) % st.length] === want) at = (at + 1) % st.length;
-      else if (st[(at - 1 + st.length) % st.length] === want) at = (at - 1 + st.length) % st.length;
-    }
-  }
-  p.stops[reel] = at;
-  if (p.stops.every((v) => v !== null)) resolveSpin(x);
-}
-
-const wrap = (a: number, n: number) => ((a % n) + n) % n;
-
-/** Symbol in Reihe r (0 oben, 1 Mitte, 2 unten) einer gestoppten Walze. */
-export function cellIndex(strip: Sym[], stop: number, row: number) {
-  return wrap(stop + 1 - row, strip.length);
-}
-
-function resolveSpin(x: Ctx) {
-  const run = x.run;
-  const p = run.play!;
-  p.spinning = false;
-  const n = p.strips.length;
-  const rand = x.rnd();
-  const mythics = run.rings.filter((r) => RINGS[r.key]?.rarity === 3).length;
-  const lines: LineResult[] = [];
-  const steps: ScoreStep[] = [];
-  let total = 0;
-  let gold = 0;
-  let hearts = 0;
-  let jackpot = false;
-  const boom = new Map<string, [number, number]>();
-  for (const id of run.lines) {
-    const rows = LINES[id].rows(n);
-    const raw = rows.map((r, i) => p.strips[i][cellIndex(p.strips[i], p.stops[i]!, r)]);
-    const ls = scoreLine(raw, { relics: run.relics, symLevels: run.symLevels, ban: p.rule?.id === 'ban' ? p.rule.sym : undefined, halfChain: p.rule?.id === 'halfChain', permMult: run.permMult });
-    const rr = applyRings(run.rings, {
-      line: ls.line, chains: ls.chains, firstSpin: p.spinsUsed === 1, lastSpin: p.spinsLeft === 0 && ls.extraSpins === 0,
-      gold: run.gold, ringSlots: run.ringSlots, rand, mythics,
-    }, ls.points, ls.mult, p.rule?.id === 'ringLock' ? 0 : -1);
-    const t = safeRound(rr.points * rr.mult);
-    const ln = lines.length;
-    lines.push({ id, rows, line: ls.line, points: Math.round(rr.points), mult: Math.round(rr.mult * 100) / 100, total: t });
-    if (ls.steps.length || t > 0) {
-      steps.push(...ls.steps.map((st) => ({ ...st, ln })), ...rr.triggers.map((tr) => ({ kind: 'ring' as const, index: tr.index, text: tr.text, p: tr.p, m: tr.m, ln })));
-      steps.push({ kind: 'line', total: t, p: Math.round(rr.points), m: Math.round(rr.mult * 100) / 100, ln });
-    }
-    total = safeRound(total + t);
-    gold += ls.gold + rr.gold;
-    hearts += ls.extraSpins;
-    jackpot ||= ls.jackpot;
-    for (const i of ls.bombs) {
-      const k = cellIndex(p.strips[i], p.stops[i]!, rows[i]);
-      boom.set(`${i}:${k}`, [i, k]);
-    }
-  }
-  const best = lines.reduce((a, b) => (b.total > a.total ? b : a), lines[0]);
-  const extraSpins = Math.min(1, hearts);
-  const res: SpinResult = {
-    line: p.stops.map((pos, i) => p.strips[i][pos!]), lines, points: best.points, mult: best.mult, total, steps, gold,
-    extraSpins, jackpot, basePoints: best.points, baseMult: best.mult,
+  if (run.screen !== 'play' || !p || p.plays <= 0) invalid();
+  const tiles = takeFromHand(p, ids);
+  const hs = scoreHand(tiles.map((t) => t.sym), {
+    relics: run.relics, symLevels: run.symLevels, comboLv: run.comboLv, ban: p.rule?.id === 'ban' ? p.rule.sym : undefined,
+    halfMult: p.rule?.id === 'halfMult', permMult: run.permMult,
+  });
+  p.plays--;
+  p.playsUsed++;
+  const rr = applyRings(run.rings, {
+    line: hs.line, played: hs.played, combo: hs.combo, chains: hs.groups, firstSpin: p.playsUsed === 1,
+    lastSpin: p.plays === 0 && hs.extraPlays === 0, gold: run.gold, ringSlots: run.ringSlots, rand: x.rnd(),
+    mythics: run.rings.filter((r) => RINGS[r.key]?.rarity === 3).length,
+  }, hs.points, hs.mult, p.rule?.id === 'ringLock' ? 0 : -1);
+  const total = safeRound(rr.points * rr.mult);
+  const res: PlayResult = {
+    played: tiles, scoring: hs.scoring, combo: hs.combo, points: Math.round(rr.points), mult: Math.round(rr.mult * 100) / 100, total,
+    steps: [...hs.steps, ...rr.triggers.map((t) => ({ kind: 'ring' as const, index: t.index, text: t.text, p: t.p, m: t.m }))],
+    gold: hs.gold + rr.gold, extraPlays: hs.extraPlays, jackpot: hs.jackpot,
   };
   p.last = res;
   p.score = safeRound(p.score + total);
-  p.spinsLeft += extraSpins;
+  p.plays += hs.extraPlays;
+  // gespielte Symbole → Ablage; Bomben explodieren und verlassen den Automaten
+  tiles.forEach((t, i) => {
+    if (hs.bombs.includes(i)) {
+      const k = run.bag.indexOf('bomb');
+      if (k >= 0 && run.bag.length > MIN_BAG) run.bag.splice(k, 1);
+      else p.discard.push(t);
+    } else p.discard.push(t);
+  });
   if (res.gold > 0) {
     run.gold += res.gold;
     run.stats.goldEarned += res.gold;
   }
-  // Bomben explodieren: das Feld verschwindet (Ebene: beim nächsten Dreh, Walze: sofort)
-  p.boom = [...boom.values()];
-  for (const [i] of p.boom) {
-    const rs = run.reels[i]?.strip;
-    if (rs && rs.includes('bomb') && rs.length > 3) rs.splice(rs.indexOf('bomb'), 1);
-  }
-  if (jackpot) {
+  if (hs.jackpot) {
     p.jackpots++;
     run.stats.jackpots++;
     if (x.has('ascendant')) run.permMult = Math.round(run.permMult * 1.1 * 1000) / 1000;
@@ -376,11 +354,11 @@ function resolveSpin(x: Ctx) {
   }
   run.stats.spins++;
   run.stats.bestSpin = Math.max(run.stats.bestSpin, total);
-  run.stats.bestMult = Math.max(run.stats.bestMult, ...lines.map((l) => l.mult));
+  run.stats.bestMult = Math.max(run.stats.bestMult, res.mult);
   x.s.meta.bestSpin = Math.max(x.s.meta.bestSpin, total);
-  if (total >= p.target * 0.5) x.emit({ kind: 'shake', big: total >= p.target });
+  if (total >= p.target * 0.4) x.emit({ kind: 'shake', big: total >= p.target });
   if (p.score >= p.target) return levelCleared(x);
-  if (p.spinsLeft <= 0) {
+  if (p.plays <= 0) {
     const ph = run.rings.findIndex((r) => r.key === 'phoenix');
     if (ph >= 0) {
       run.rings.splice(ph, 1);
@@ -390,11 +368,9 @@ function resolveSpin(x: Ctx) {
     x.emit({ kind: 'sound', sound: 'fail' });
     run.screen = 'gameover';
     finishRun(x, 'gameover');
+    return;
   }
-}
-
-function safeRound(v: number) {
-  return Number.isFinite(v) ? Math.round(v) : Number.MAX_VALUE;
+  draw(x, false);
 }
 
 function levelCleared(x: Ctx) {
@@ -403,7 +379,7 @@ function levelCleared(x: Ctx) {
   const cap = x.has('piggy') ? 10 : 5;
   const base = [3, 4, 5][posInAct(run.level) - 1] - (run.ascension >= 2 ? 1 : 0);
   const interest = Math.min(cap, Math.floor(run.gold / 5));
-  run.payout = { base, spins: p.spinsLeft, interest, total: base + p.spinsLeft + interest };
+  run.payout = { base, spins: p.plays, interest, total: base + p.plays + interest };
   for (const r of run.rings) {
     if (r.key === 'growing') r.grow += 1;
     if (r.key === 'eternity' && isBoss(run.level)) r.grow += 0.5;
@@ -453,7 +429,7 @@ function finishRun(x: Ctx, result: 'gameover' | 'victory' | 'abandoned' | 'casho
 
 // ================================================================ Laden & Packs
 
-const PACK_PRICE: Record<PackKind, number> = { symbol: 4, ring: 6, relic: 8 };
+const PACK_PRICE: Record<PackKind, number> = { symbol: 4, ring: 6, relic: 8, plan: 5 };
 
 function priceMul(x: Ctx) {
   return x.has('coupon') ? 0.75 : 1;
@@ -481,8 +457,7 @@ function pickRing(x: Ctx, exclude: string[]) {
 
 function pickRelic(x: Ctx, exclude: string[]) {
   const run = x.run;
-  const pool = Object.keys(RELICS).filter((k) => !run.relics.includes(k) && !exclude.includes(k) && !(k === 'extraReel' && run.reels.length >= MAX_REELS));
-  return rarityPick(x, pool, (k) => RELICS[k].rarity);
+  return rarityPick(x, Object.keys(RELICS).filter((k) => !run.relics.includes(k) && !exclude.includes(k)), (k) => RELICS[k].rarity);
 }
 
 function makeShop(x: Ctx) {
@@ -496,16 +471,13 @@ function makeShop(x: Ctx) {
   }
   const rel = pickRelic(x, []);
   if (rel) items.push({ id: x.nid('s'), kind: 'relic', relic: rel, price: Math.round([6, 8, 10, 14][RELICS[rel].rarity] * pm), sold: false });
-  const kinds: PackKind[] = ['symbol', 'ring', 'relic'];
-  for (let i = 0; i < 2; i++) {
-    const k = x.pick(kinds);
-    items.push({ id: x.nid('s'), kind: 'pack', pack: k, price: Math.round(PACK_PRICE[k] * pm), sold: false });
-  }
+  items.push({ id: x.nid('s'), kind: 'plan', combo: x.pick(COMBO_ORDER.slice(1)), price: Math.round(4 * pm), sold: false });
+  const kinds: PackKind[] = ['symbol', 'ring', 'relic', 'plan'];
+  items.push({ id: x.nid('s'), kind: 'pack', pack: x.pick(kinds), price: 0, sold: false });
+  items.forEach((it) => it.kind === 'pack' && (it.price = Math.round(PACK_PRICE[it.pack] * pm)));
   items.push({ id: x.nid('s'), kind: 'service', service: 'remove', price: Math.round(3 * pm), sold: false });
   items.push({ id: x.nid('s'), kind: 'service', service: 'upgrade', price: Math.round(5 * pm), sold: false });
-  const nextLine = LINE_ORDER.find((l) => !run.lines.includes(l));
-  if (nextLine) items.push({ id: x.nid('s'), kind: 'service', service: 'line', price: Math.round((6 + 4 * (run.lines.length - 1)) * pm), sold: false });
-  if (run.reels.length < MAX_REELS) items.push({ id: x.nid('s'), kind: 'service', service: 'reel', price: Math.round((12 + 8 * (run.reels.length - 3)) * pm), sold: false });
+  if (run.handSize < MAX_HAND) items.push({ id: x.nid('s'), kind: 'service', service: 'hand', price: Math.round((10 + 6 * (run.handSize - HAND_SIZE)) * pm), sold: false });
   if (run.ringSlots < MAX_RING_SLOTS) items.push({ id: x.nid('s'), kind: 'service', service: 'slot', price: Math.round((10 + 5 * (run.ringSlots - 5)) * pm), sold: false });
   run.shop = items;
 }
@@ -536,6 +508,10 @@ function charge(x: Ctx, id: string) {
   it.sold = true;
 }
 
+function levelUp(x: Ctx, c: ComboId) {
+  x.run.comboLv[c] = (x.run.comboLv[c] ?? 0) + 1;
+}
+
 function buy(x: Ctx, id: string) {
   const run = x.run;
   if (run.screen !== 'shop' || run.pending) invalid();
@@ -553,6 +529,10 @@ function buy(x: Ctx, id: string) {
       charge(x, id);
       addRelic(x, it.relic);
       break;
+    case 'plan':
+      charge(x, id);
+      levelUp(x, it.combo);
+      break;
     case 'pack':
       charge(x, id);
       openPack(x, it.pack);
@@ -561,17 +541,14 @@ function buy(x: Ctx, id: string) {
       if (it.service === 'slot') {
         charge(x, id);
         run.ringSlots++;
-      } else if (it.service === 'line') {
-        const next = LINE_ORDER.find((l) => !run.lines.includes(l));
-        if (!next) invalid();
+      } else if (it.service === 'hand') {
+        if (run.handSize >= MAX_HAND) invalid();
         charge(x, id);
-        run.lines.push(next);
-      } else if (it.service === 'reel') {
-        if (run.reels.length >= MAX_REELS) invalid();
-        charge(x, id);
-        run.reels.push({ id: x.nid('r'), strip: [...x.pick(run.reels).strip] });
-      } else if (it.service === 'remove') run.pending = { kind: 'removeSymbol', itemId: id };
-      else run.pending = { kind: 'upgradeSymbol', itemId: id };
+        run.handSize++;
+      } else if (it.service === 'remove') {
+        if (run.bag.length <= MIN_BAG) invalid();
+        run.pending = { kind: 'removeSymbol', itemId: id };
+      } else run.pending = { kind: 'upgradeSymbol', itemId: id };
       return;
   }
   x.emit({ kind: 'sound', sound: 'buy' });
@@ -580,7 +557,6 @@ function buy(x: Ctx, id: string) {
 function addRelic(x: Ctx, k: string) {
   const run = x.run;
   run.relics.push(k);
-  if (k === 'extraReel' && run.reels.length < MAX_REELS) run.reels.push({ id: x.nid('r'), strip: [...x.pick(run.reels).strip] });
   if (k === 'ringBox') run.ringSlots++;
 }
 
@@ -594,8 +570,11 @@ function openPack(x: Ctx, kind: PackKind) {
       let r = x.rnd() * weights.reduce((a, b) => a + b, 0);
       let k = 0;
       while ((r -= weights[k]) > 0) k++;
-      options.push({ kind: 'symbol', sym: pool[k], count: x.rnd() < 0.3 ? 2 : 1 });
+      options.push({ kind: 'symbol', sym: pool[k], count: x.rnd() < 0.4 ? 3 : 2 });
     }
+  } else if (kind === 'plan') {
+    const pool = x.shuffle(COMBO_ORDER.slice(1));
+    pool.slice(0, 3).forEach((combo) => options.push({ kind: 'plan', combo }));
   } else if (kind === 'ring') {
     const picked: string[] = [];
     for (let i = 0; i < 3; i++) {
@@ -622,11 +601,9 @@ function pickOption(x: Ctx, index: number) {
   if (run.screen !== 'pack' || !run.pack || run.pending) invalid();
   const o = run.pack.options[index];
   if (!o) invalid();
-  if (o.kind === 'symbol') {
-    run.pending = { kind: 'symbolTarget', sym: o.sym, count: o.count };
-    return;
-  }
-  if (o.kind === 'ring') {
+  if (o.kind === 'symbol') for (let i = 0; i < o.count; i++) run.bag.push(o.sym);
+  else if (o.kind === 'plan') levelUp(x, o.combo);
+  else if (o.kind === 'ring') {
     if (run.rings.length >= run.ringSlots) {
       run.pending = { kind: 'ringReplace', ring: o.ring };
       return;
@@ -643,42 +620,32 @@ function finishPack(x: Ctx) {
   run.screen = 'shop';
 }
 
-function chooseReel(x: Ctx, reelId: string) {
-  const run = x.run;
-  const p = run.pending;
-  const reel = run.reels.find((r) => r.id === reelId);
-  if (!p || !reel) invalid();
-  if (p.kind === 'symbolTarget') {
-    for (let i = 0; i < p.count; i++) reel.strip.push(p.sym);
-    return finishPack(x);
-  }
-  if (p.kind === 'removeSymbol' && !p.reelId) {
-    if (reel.strip.length <= 3) invalid();
-    p.reelId = reelId;
-    return;
-  }
-  invalid();
-}
-
 function chooseSymbol(x: Ctx, index: number) {
   const run = x.run;
   const p = run.pending;
-  if (!p || p.kind !== 'removeSymbol' || !p.reelId) invalid();
-  const reel = run.reels.find((r) => r.id === p.reelId)!;
-  if (reel.strip.length <= 3 || !reel.strip[index]) invalid();
+  if (!p || p.kind !== 'removeSymbol' || run.bag.length <= MIN_BAG || !run.bag[index]) invalid();
   charge(x, p.itemId);
-  reel.strip.splice(index, 1);
+  run.bag.splice(index, 1);
   run.pending = null;
 }
 
 function chooseSymType(x: Ctx, sym: Sym) {
   const run = x.run;
   const p = run.pending;
-  if (!p || p.kind !== 'upgradeSymbol' || sym === 'blank' || !run.reels.some((r) => r.strip.includes(sym))) invalid();
+  if (!p || p.kind !== 'upgradeSymbol' || sym === 'blank' || sym === 'wild' || !run.bag.includes(sym)) invalid();
   charge(x, p.itemId);
   run.symLevels[sym] = (run.symLevels[sym] ?? 0) + 1;
   run.pending = null;
 }
+
+/** Zählt die Symbole im Automaten. */
+export function bagCounts(bag: Sym[]) {
+  const m = new Map<Sym, number>();
+  for (const y of bag) m.set(y, (m.get(y) ?? 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+export type { Tile };
 
 // ================================================================ Speichern
 
@@ -691,21 +658,16 @@ export function deserialize(raw: string | null): GameState | null {
   try {
     const s = JSON.parse(raw) as GameState;
     if (!s.meta || typeof s.version !== 'number') return null;
-    if (s.version === 6) {
-      // Build 11: eine Gewinnlinie, Bomben-Liste neu
-      s.version = SAVE_VERSION;
-      if (s.run) {
-        s.run.lines ??= ['mid'];
-        if (s.run.play) s.run.play.boom = [];
-        if (s.run.play?.last && !s.run.play.last.lines) s.run.play.last = null;
-      }
-    }
     if (s.version !== SAVE_VERSION) {
-      // Spielstände der Kampf-Version: Splitter-Stand mitnehmen, alles andere neu
-      const old = s.meta as unknown as { shards?: number; totalShards?: number; runs?: number; prestiges?: number };
+      // ältere Spielprinzipien: Splitter-Stand und Freischaltungen mitnehmen, Lauf neu
+      const old = s.meta as Partial<Meta>;
       return {
         ...initialState(s.rng),
-        meta: { ...defaultMeta(), shards: old.shards ?? 0, totalShards: old.totalShards ?? 0, runs: old.runs ?? 0, prestiges: old.prestiges ?? 0 },
+        meta: {
+          ...defaultMeta(), shards: old.shards ?? 0, totalShards: old.totalShards ?? 0, runs: old.runs ?? 0, prestiges: old.prestiges ?? 0,
+          unlocked: Array.isArray(old.unlocked) && old.unlocked.every((m) => m in MACHINES) ? old.unlocked : ['classic'],
+          maxAscension: old.maxAscension ?? 0, bestLevel: 0, bestSpin: 0,
+        },
       };
     }
     s.meta = { ...defaultMeta(), ...s.meta };

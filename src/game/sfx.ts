@@ -61,6 +61,7 @@ export const sfx = {
     [523, 659, 784].forEach((f, i) => blip(f, 0.09, 'square', 0.05, i * 60));
     if (big) blip(1047, 0.25, 'square', 0.05, 200);
   },
+  combo: () => [392, 523, 659].forEach((f, i) => blip(f, 0.07, 'triangle', 0.06, i * 40)),
   jackpot: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => blip(f, 0.1, 'square', 0.05, i * 80)),
   clear: () => [392, 523, 659, 784, 1047].forEach((f, i) => blip(f, 0.12, 'triangle', 0.07, i * 90)),
   fail: () => [392, 330, 262, 196].forEach((f, i) => blip(f, 0.2, 'sawtooth', 0.05, i * 150)),

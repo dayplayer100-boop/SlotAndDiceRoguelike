@@ -1,7 +1,7 @@
 import { useState, type Dispatch } from 'react';
 import { Glyph } from '../art/icons';
-import { MACHINE_ORDER, MACHINES, RELICS } from '../game/data';
-import { FINAL_LEVEL, type Action } from '../game/engine';
+import { MACHINE_ORDER, MACHINES, RELICS, SYMBOLS } from '../game/data';
+import { bagCounts, FINAL_LEVEL, type Action } from '../game/engine';
 import { fmt } from '../game/format';
 import { RINGS } from '../game/rings';
 import type { GameState, MachineId, Run, Sym } from '../game/types';
@@ -16,9 +16,9 @@ const machineInfo = (id: MachineId): Info => {
   const extra = [...m.relics.map((r) => `Relikt: ${RELICS[r].name}`), ...(m.ring ? [`Ring: ${RINGS[m.ring].name}`] : [])];
   return {
     title: m.name,
-    sub: `${m.reels.length} Walzen${m.cost ? ` · ${m.cost} Splitter` : ''}`,
+    sub: `${m.bag.length} Symbole${m.cost ? ` · ${m.cost} Splitter` : ''}`,
     icon: <span className="lcd flex h-16 w-16 items-center justify-center rounded-2xl"><Glyph name="reel" size={50} /></span>,
-    desc: <>{m.desc}{extra.length > 0 && <><br /><b className="text-gbx">Start: {extra.join(', ')}</b></>}</>,
+    desc: <>{m.desc}<br /><span className="text-gb2">{bagCounts(m.bag).map(([y, n]) => `${n}× ${SYMBOLS[y].name}`).join(', ')}</span>{extra.length > 0 && <><br /><b className="text-gbx">Start: {extra.join(', ')}</b></>}</>,
   };
 };
 
@@ -82,7 +82,7 @@ export function MenuView({ state, dispatch, onHelp, onSettings, onContinue, upda
           {MACHINE_ORDER.map((id, i) => {
             const m = MACHINES[id];
             const own = meta.unlocked.includes(id);
-            const syms = [...new Set(m.reels.flat())].filter((y) => y !== 'blank').slice(0, 5) as Sym[];
+            const syms = bagCounts(m.bag).map(([y]) => y).filter((y) => y !== 'blank').slice(0, 5) as Sym[];
             return (
               <button
                 key={id}
@@ -93,7 +93,7 @@ export function MenuView({ state, dispatch, onHelp, onSettings, onContinue, upda
               >
                 <div className="flex items-center justify-between">
                   <b className="text-[13px] text-gbx">{m.name}</b>
-                  <span className="text-[9px] font-bold text-gb2">{m.reels.length} Walzen</span>
+                  <span className="text-[9px] font-bold text-gb2">{m.bag.length} Symbole</span>
                 </div>
                 <div className="flex gap-1">{syms.map((y) => <SymTile key={y} sym={y} size={22} info={false} />)}</div>
                 <span className="line-clamp-2 text-[10px] leading-snug text-gb3">{m.desc}</span>
@@ -152,16 +152,16 @@ export function VictoryView({ run, dispatch, onMenu }: { run: Run; dispatch: Dis
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const rows: [string, string][] = [
-    ['Ziel', 'Jede Ebene hat ein Punkteziel und meist 4 Drehs. Erreichst du es, gibt es Gold und den Laden. Sonst ist der Lauf vorbei.'],
-    ['Drehen', '„Dreh“ startet alle Walzen. Tippe eine Walze an, um sie anzuhalten – oder „Stopp“ für die nächste von links. Gutes Timing zählt.'],
-    ['Wertung', 'Die mittlere Linie zählt. Jedes Symbol bringt Punkte. Gleiche Nachbarn bilden Ketten: jedes Symbol zählt mehrfach, dazu Multi. Regenbogen passt zu allem, Nieten trennen.'],
-    ['Punkte × Multi', 'Am Ende wird Punkte × Multi zu deinem Ergebnis addiert. Ringe verändern beides – von links nach rechts, die Reihenfolge zählt.'],
-    ['Ausbauen', 'Du startest mit 3 Walzen und 1 Gewinnlinie (Mitte). Im Laden kaufst du weitere Walzen (bis 5) und Linien: oben, unten, Diagonalen, V und Dach. Jede Linie wird einzeln gewertet und addiert.'],
+    ['Ziel', 'Jede Ebene hat ein Punkteziel und 4 Spielzüge. Erreichst du es, gibt es Gold und den Laden. Sonst ist der Lauf vorbei.'],
+    ['Hand', 'Der Automat dreht dir 8 Symbole aus deinem Vorrat. Tippe bis zu 5 an und drücke „Spielen“. Unpassende Symbole kannst du „Neu drehen“ (3× pro Ebene).'],
+    ['Kombos', 'Paar, Doppelpaar, Drilling, Volles Haus, Vierling, Fünfling, Bunte Reihe (5 verschiedene) und Sammlung (5 aus einer Gruppe). Regenbogen ist Joker, Nieten zählen nie.'],
+    ['Punkte × Multi', 'Kombo-Grundwert + Punkte der wertenden Symbole, mal Multi. Danach wirken die Ringe von links nach rechts – die Reihenfolge zählt.'],
     ['Akte', 'Ein Akt hat 3 Ebenen: Kleine, Große und Boss-Ebene mit Sonderregel. Nach Akt 8 hast du gewonnen.'],
-    ['Laden', 'Ringe, Relikte, Booster-Packs (neue Symbole für deine Walzen) und Dienste. Gold über 5 bringt Zinsen.'],
+    ['Laden', 'Ringe, Relikte, Baupläne (Kombo-Stufe +1), Packs, Symbole entfernen/schleifen, Handgröße. Gold über 5 bringt Zinsen.'],
     ['Splitter', 'Nach jedem Lauf. Damit schaltest du neue Automaten frei.'],
-    ['Infos', 'Lange auf Symbole, Walzen, Ringe oder Relikte drücken zeigt Details.'],
+    ['Infos', 'Lange auf Symbole, Kombos, Ringe oder Relikte drücken zeigt Details.'],
   ];
+
   return (
     <Modal onClose={onClose} wide>
       <Title className="mb-2 text-[17px]">Anleitung</Title>

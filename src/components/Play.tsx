@@ -1,32 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { Glyph } from '../art/icons';
-import { LINE_ORDER, LINES, SYMBOLS } from '../game/data';
+import { COMBOS, SYMBOLS } from '../game/data';
 import { actOf, FINAL_LEVEL, LEVEL_NAMES, posInAct, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
+import { comboBase, findCombo } from '../game/score';
 import { sfx } from '../game/sfx';
-import type { Run, ScoreStep } from '../game/types';
-import { Bar, Gold, LineIcon, RingChip, Title, useCountUp } from './common';
-import { hold, reelInfo } from './Info';
-
-const mod = (a: number, n: number) => ((a % n) + n) % n;
+import type { Run, ScoreStep, Sym, Tile } from '../game/types';
+import { Bar, Gold, RingChip, Title, useCountUp } from './common';
+import { comboInfo, hold, symInfo } from './Info';
 
 /** Bis wann Effekte (Sounds, Wackeln) auf das Ende der Wertungs-Animation warten. */
 export const fx = { holdUntil: 0 };
-
-interface ReelAnim {
-  pos: number;
-  mode: 'idle' | 'spin' | 'snap';
-  v: number;
-  from: number;
-  to: number;
-  t0: number;
-  dur: number;
-}
-
-const easeOutBack = (k: number) => {
-  const c = 1.9;
-  return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
-};
 
 export function levelTitle(run: Run) {
   return run.level > FINAL_LEVEL ? `Endlos ${run.level - FINAL_LEVEL}` : `Ebene ${run.level}/${FINAL_LEVEL}`;
@@ -50,116 +34,57 @@ function Sparks({ n = 26 }: { n?: number }) {
   );
 }
 
+const ALL: Sym[] = ['cherry', 'lemon', 'bell', 'bar', 'seven', 'clover', 'coin', 'gem', 'star', 'heart', 'bomb', 'skull', 'wild'];
+const ORDER = Object.keys(SYMBOLS) as Sym[];
+
+/** Ein Symbol der Hand: dreht beim Austeilen kurz wie eine Walze und rastet ein. */
+function HandTile({ tile, order, selected, scoring, onTap, level }: {
+  tile: Tile; order: number; selected: boolean; scoring: boolean; onTap: () => void; level?: number;
+}) {
+  const [spin, setSpin] = useState<Sym | null>(ALL[order % ALL.length]);
+  useEffect(() => {
+    let k = order;
+    const iv = setInterval(() => setSpin(ALL[(k += 5) % ALL.length]), 55);
+    const t = setTimeout(() => {
+      clearInterval(iv);
+      setSpin(null);
+      sfx.tick(order % 5);
+    }, 260 + order * 75);
+    return () => {
+      clearInterval(iv);
+      clearTimeout(t);
+    };
+  }, []);
+  return (
+    <button
+      className={`lcd relative aspect-[4/5] min-w-0 flex-1 rounded-xl transition-transform duration-150 ${selected ? '-translate-y-3 chain-glow' : ''} ${spin ? '' : 'pop'}`}
+      style={{ maxWidth: 64 }}
+      onClick={() => !spin && onTap()}
+      {...hold(() => symInfo(tile.sym, level))}
+    >
+      <span className={`absolute inset-0 flex items-center justify-center ${spin ? 'blur-[1px] opacity-70' : ''}`}>
+        <Glyph name={spin ?? tile.sym} size="78%" />
+      </span>
+      {!spin && !!level && <span className="absolute -right-1 -top-1 rounded-full bg-gb0 px-1 text-[8px] font-extrabold text-gbx">+{level}</span>}
+      {selected && scoring && <span className="absolute -bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-gbx shadow-[0_0_6px_#d9f08a]" />}
+    </button>
+  );
+}
+
 export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispatch<Action>; onMenu: () => void }) {
   const p = run.play!;
-  const n = p.strips.length;
   const last = p.last;
 
-  // ---------------------------------------------------------------- Walzen-Animation
-  const anims = useRef<ReelAnim[]>([]);
-  const cols = useRef<(HTMLDivElement | null)[]>([]);
-  const wins = useRef<(HTMLDivElement | null)[]>([]);
-  const strips = useRef(p.strips);
-  strips.current = p.strips;
-  const speed = useRef(p.speed);
-  speed.current = p.speed;
-  const cell = useRef(56);
-
-  useLayoutEffect(() => {
-    const now = performance.now();
-    p.strips.forEach((st, i) => {
-      const L = st.length;
-      const stop = p.stops[i];
-      const a = (anims.current[i] ??= { pos: stop ?? 0, mode: 'idle', v: 0, from: 0, to: 0, t0: 0, dur: 0 });
-      if (p.spinning && stop === null) {
-        if (a.mode !== 'spin') {
-          a.mode = 'spin';
-          a.v = 0;
-        }
-        return;
-      }
-      if (stop === null) return;
-      if (a.mode === 'spin') {
-        const d = mod(stop - a.pos + 0.5, L) - 0.5;
-        Object.assign(a, { mode: 'snap', from: a.pos, to: a.pos + d, t0: now, dur: 280 + Math.abs(d) * 40 });
-      } else if (a.mode === 'snap') {
-        if (mod(Math.round(a.to), L) !== stop) a.to += mod(stop - a.to + L / 2, L) - L / 2;
-      } else if (mod(Math.round(a.pos), L) !== stop) {
-        a.pos = stop;
-      }
-    });
-    anims.current.length = p.strips.length;
-  }, [p.spinKey, p.spinning, p.stops.join(','), p.strips.map((s) => s.length).join(','), run.level]);
-
-  useEffect(() => {
-    let raf = 0;
-    let prev = performance.now();
-    const ro = new ResizeObserver(() => {
-      const h = wins.current[0]?.clientHeight;
-      if (h) cell.current = h / 3;
-    });
-    if (wins.current[0]) ro.observe(wins.current[0]);
-    const frame = (t: number) => {
-      const dt = Math.min(0.05, (t - prev) / 1000);
-      prev = t;
-      anims.current.forEach((a, i) => {
-        const el = cols.current[i];
-        const st = strips.current[i];
-        if (!a || !el || !st) return;
-        if (a.mode === 'spin') {
-          a.v = Math.min(speed.current, a.v + speed.current * dt * 4);
-          a.pos += a.v * dt;
-        } else if (a.mode === 'snap') {
-          const k = Math.min(1, (t - a.t0) / a.dur);
-          a.pos = a.from + (a.to - a.from) * easeOutBack(k);
-          if (k >= 1) {
-            a.mode = 'idle';
-            a.pos = a.to;
-            const w = wins.current[i];
-            if (w) {
-              w.classList.remove('reel-stopped');
-              void w.offsetWidth;
-              w.classList.add('reel-stopped');
-            }
-          }
-        }
-        const L = st.length;
-        const jf = 2 * L - mod(a.pos, L);
-        el.style.transform = `translate3d(0, ${((1 - jf) * cell.current).toFixed(2)}px, 0)`;
-        el.style.filter = a.mode === 'spin' && a.v > 1.5 ? 'blur(0.7px)' : '';
-      });
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-    };
-  }, [n]);
-
-  const stopReel = (i: number) => {
-    if (!p.spinning || p.stops[i] !== null) return;
-    const a = anims.current[i];
-    if (!a || a.mode !== 'spin') return;
-    const L = p.strips[i].length;
-    const target = Math.round(a.pos + 0.25);
-    Object.assign(a, { mode: 'snap', from: a.pos, to: target, t0: performance.now(), dur: 300 });
-    sfx.tick(i);
-    navigator.vibrate?.(12);
-    dispatch({ type: 'stopReel', reel: i, pos: mod(target, L) });
-  };
-  const nextReel = p.stops.findIndex((v) => v === null);
-
   // ---------------------------------------------------------------- Wertungs-Abfolge
-  const [shown, setShown] = useState(() => (p.spinning ? -1 : p.spinKey));
+  const [shown, setShown] = useState(() => p.playsUsed);
   const [k, setK] = useState(-1);
-  const animating = !!last && !p.spinning && shown !== p.spinKey;
+  const animating = !!last && shown !== p.playsUsed;
   const steps: ScoreStep[] = last?.steps ?? [];
   useEffect(() => {
     if (!animating || !last) return;
-    const ms = Math.round(Math.max(120, Math.min(400, 3200 / Math.max(1, steps.length))));
-    const t0 = 280;
-    const end = t0 + steps.length * ms + 1150;
+    const ms = Math.round(Math.max(170, Math.min(380, 3000 / Math.max(1, steps.length))));
+    const t0 = 420;
+    const end = t0 + steps.length * ms + 1100;
     fx.holdUntil = Date.now() + end - 300;
     setK(-1);
     const timers: ReturnType<typeof setTimeout>[] = [];
@@ -168,63 +93,82 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
       setK(j);
       if (s.kind === 'ring') sfx.ring(rings++);
       else if (s.kind === 'info') sfx.coin();
-      else if (s.kind === 'line') sfx.total(false);
+      else if (s.kind === 'combo') sfx.combo();
       else sfx.step(j);
     }, t0 + j * ms)));
     timers.push(setTimeout(() => {
       setK(steps.length);
       sfx.total(last.total >= p.target - (p.score - last.total));
     }, t0 + steps.length * ms + 120));
-    timers.push(setTimeout(() => setShown(p.spinKey), end));
+    timers.push(setTimeout(() => setShown(p.playsUsed), end));
     return () => timers.forEach(clearTimeout);
-  }, [animating, p.spinKey]);
+  }, [animating, p.playsUsed]);
+  useEffect(() => {
+    if (!last) setShown(p.playsUsed);
+  }, [last, p.playsUsed]);
   const skip = () => {
     if (!animating) return;
     fx.holdUntil = 0;
-    setShown(p.spinKey);
+    setShown(p.playsUsed);
   };
 
   const cur = animating && k >= 0 && k < steps.length ? steps[k] : null;
   const totalPhase = animating && k >= steps.length;
   const showP = animating ? (cur ? cur.p : totalPhase ? last!.points : 0) : (last?.points ?? 0);
   const showM = animating ? (cur ? cur.m : totalPhase ? last!.mult : 1) : (last?.mult ?? 1);
-  const doneSum = animating && last ? steps.slice(0, Math.max(0, k + 1)).reduce((a, st) => a + (st.kind === 'line' ? st.total : 0), 0) : 0;
-  const showT = animating ? (totalPhase ? last!.total : doneSum > 0 ? doneSum : null) : (last?.total ?? null);
-  const curLine = cur && cur.ln !== undefined ? last?.lines?.[cur.ln] : undefined;
+  const showT = animating ? (totalPhase ? last!.total : null) : (last?.total ?? null);
   const scoreTarget = animating && !totalPhase && last ? p.score - last.total : p.score;
   const score = useCountUp(scoreTarget, 650);
   const pVal = useCountUp(showP, 220);
-  const lineReels = new Set<number>();
-  let chainRange: [number, number] | null = null;
-  if (cur?.kind === 'sym') lineReels.add(cur.reel);
-  if (cur?.kind === 'chain') {
-    chainRange = [cur.from, cur.to];
-    for (let i = cur.from; i <= cur.to; i++) lineReels.add(i);
-  }
   const ringActive = cur?.kind === 'ring' ? cur.index : -1;
+  const hitTile = cur?.kind === 'sym' ? cur.tile : -1;
+
+  // ---------------------------------------------------------------- Hand & Auswahl
+  const [sel, setSel] = useState<string[]>([]);
+  const [sorted, setSorted] = useState(true);
+  const stable = useRef<Set<string>>(new Set());
+  if (!animating) stable.current = new Set(p.hand.map((t) => t.id));
+  useEffect(() => setSel([]), [p.dealKey]);
+  const visible = (animating ? p.hand.filter((t) => stable.current.has(t.id)) : p.hand);
+  const hand = sorted ? [...visible].sort((a, b) => ORDER.indexOf(a.sym) - ORDER.indexOf(b.sym)) : visible;
+  const selTiles = sel.map((id) => p.hand.find((t) => t.id === id)).filter((t): t is Tile => !!t);
+  const preview = selTiles.length ? findCombo(selTiles.map((t) => (t.sym === p.rule?.sym ? 'blank' : t.sym === 'blank' && run.relics.includes('blackHole') ? 'wild' : t.sym))) : null;
+  const previewBase = preview ? comboBase(preview.combo, run.comboLv[preview.combo] ?? 0) : null;
+  const toggle = (id: string) => {
+    sfx.click();
+    setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= 5 ? s : [...s, id]));
+  };
+  const canAct = run.screen === 'play' && !animating && p.plays > 0;
+  const doPlay = () => {
+    if (!canAct || !sel.length) return;
+    dispatch({ type: 'playHand', ids: sel });
+  };
+  const doRedraw = () => {
+    if (!canAct || !sel.length || p.redraws <= 0) return;
+    sfx.spin();
+    dispatch({ type: 'redraw', ids: sel });
+  };
 
   // ---------------------------------------------------------------- Ebenen-Banner
-  const [intro, setIntro] = useState(p.spinsUsed === 0 && !p.spinning);
+  const [intro, setIntro] = useState(p.playsUsed === 0);
   useEffect(() => {
-    if (p.spinsUsed > 0) return;
+    if (p.playsUsed > 0) return;
     setIntro(true);
     const t = setTimeout(() => setIntro(false), 1900);
     return () => clearTimeout(t);
   }, [run.level]);
 
-  const overlay = !animating && !p.spinning ? run.screen : 'play';
-  const canSpin = run.screen === 'play' && !p.spinning && !animating && p.spinsLeft > 0;
-  const spinsTotal = p.spinsLeft + p.spinsUsed;
+  const overlay = !animating ? run.screen : 'play';
+  const playsTotal = p.plays + p.playsUsed;
   const pos = posInAct(run.level);
+  const comboName = cur?.kind === 'combo' ? COMBOS[cur.combo].name : last && animating && k >= 0 ? COMBOS[last.combo].name : null;
 
   return (
     <div className="relative flex h-full flex-col gap-2 px-3 pb-2" onPointerDownCapture={skip}>
       <div className="flex min-h-0 flex-1 gap-3">
         {/* ------------------------------------------------ Ebene / Ziel */}
         <aside className="panel flex w-[176px] shrink-0 flex-col gap-1.5 p-2.5">
-          <div className="flex items-baseline justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gb2">Akt {actOf(run.level)} · {levelTitle(run)}</span>
-          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gb2">Akt {actOf(run.level)} · {levelTitle(run)}</span>
           <div className="flex gap-1">
             {[1, 2, 3].map((i) => <span key={i} className={`h-1.5 flex-1 rounded-full ${i < pos ? 'bg-gb2' : i === pos ? 'bg-gbx shadow-[0_0_8px_#d9f08a]' : 'bg-gb0'}`} />)}
           </div>
@@ -240,10 +184,6 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
               )}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-1" {...hold(() => ({ title: 'Gewinnlinien', sub: `${run.lines.length} von ${LINE_ORDER.length}`, desc: <>{run.lines.map((l) => LINES[l].name).join(' · ')}<br /><span className="text-gb2">Jede Linie wird einzeln gewertet (mit allen Ringen), die Ergebnisse werden addiert. Mehr Linien und Walzen gibt es im Laden.</span></> }))}>
-            <span className="text-[10px] font-bold uppercase text-gb2">Linien</span>
-            {run.lines.map((l) => <LineIcon key={l} rows={LINES[l].rows(n)} />)}
-          </div>
           <div className="mt-auto flex items-baseline justify-between">
             <span className="text-[10px] font-bold uppercase text-gb2">Ziel</span>
             <span className="num text-[15px] text-gb3">{fmt(p.target)}</span>
@@ -253,89 +193,80 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
             <span className={`num text-[22px] leading-none text-gbx text-glow ${totalPhase ? 'bump' : ''}`}>{fmt(Math.round(score))}</span>
           </div>
           <Bar value={score} max={p.target} h={9} />
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase text-gb2">Drehs</span>
-            <span className="flex gap-1">
-              {Array.from({ length: spinsTotal }, (_, i) => (
-                <span key={i} className={`h-3 w-3 rounded-full transition-all duration-300 ${i < p.spinsLeft ? 'bg-gbx shadow-[0_0_6px_#d9f08a]' : 'bg-gb0 ring-1 ring-gb1'}`} />
-              ))}
-            </span>
-          </div>
+          <Pips label="Züge" n={p.plays} total={playsTotal} />
+          <Pips label="Neu-Drehs" n={p.redraws} total={Math.max(p.redraws, 3)} small />
         </aside>
 
-        {/* ------------------------------------------------ Automat */}
-        <section className="flex min-w-0 flex-1 flex-col items-center justify-center">
-          <div className="relative rounded-[20px] p-2.5" style={{ background: 'linear-gradient(180deg,#3a713a,#1d4a1d)', boxShadow: '0 10px 26px rgba(0,0,0,.45), inset 0 1px 0 rgba(217,240,138,.25), inset 0 0 0 2px #0f380f' }}>
-            <div className="flex gap-2" style={{ ['--cell' as string]: 'clamp(40px, calc((100dvh - 156px) / 3), 96px)' }}>
-              {p.strips.map((st, i) => {
-                const spinningReel = p.spinning && p.stops[i] === null;
-                const hit = lineReels.has(i);
-                const inChain = chainRange && i >= chainRange[0] && i <= chainRange[1];
-                const sym = curLine?.line[i];
-                const row = curLine?.rows[i] ?? 1;
-                return (
-                  <div key={i} className="relative">
-                    <div
-                      ref={(el) => { wins.current[i] = el; }}
-                      className={`reel-win lcd ${spinningReel ? 'cursor-pointer' : ''} ${inChain ? 'chain-glow' : ''}`}
-                      style={{ width: 'calc(var(--cell) * 1.12)', height: 'calc(var(--cell) * 3)' }}
-                      {...(p.spinning ? { onPointerDown: () => stopReel(i) } : hold(() => reelInfo(run.reels[i]?.strip ?? st, i + 1, run.symLevels)))}
-                    >
-                      <div className="reel-col" ref={(el) => { cols.current[i] = el; }}>
-                        {Array.from({ length: 2 * st.length + 3 }, (_, j) => (
-                          <div key={j} className="flex items-center justify-center" style={{ height: 'var(--cell)' }}>
-                            <Glyph name={st[mod(-j, st.length)]} size="72%" />
-                          </div>
-                        ))}
-                      </div>
-                      <div className="payline" />
-                      {curLine && !hit && (
-                        <div className="pointer-events-none absolute inset-x-[5%] z-[4] rounded-xl border-2 border-gb0/70 bg-gbx/25" style={{ top: `calc(var(--cell) * ${row})`, height: 'var(--cell)' }} />
-                      )}
-                      {hit && sym && (
-                        <div key={k} className="absolute inset-x-0 z-[4] flex items-center justify-center" style={{ top: `calc(var(--cell) * ${row})`, height: 'var(--cell)' }}>
-                          <div className="cell-hit lcd flex h-[92%] w-[86%] items-center justify-center rounded-xl" style={{ boxShadow: '0 0 0 2.5px #0f380f, 0 0 16px rgba(217,240,138,.9)' }}>
-                            <Glyph name={sym} size="80%" />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    {spinningReel && i === nextReel && <span className="blink absolute -bottom-[3px] left-1/2 h-1 w-6 -translate-x-1/2 rounded-full bg-gbx" />}
-                    {cur?.kind === 'sym' && cur.reel === i && (
-                      <div key={`f${k}`} className="float-up left-1/2 top-2 z-10 rounded-lg bg-gb0 px-2 py-0.5 text-center text-[13px] font-black text-gbx text-glow">
-                        {cur.points !== 0 && <span>{cur.points > 0 ? '+' : ''}{cur.points}</span>}
-                        {cur.text && <span className="block text-[10px]">{cur.text}</span>}
-                      </div>
-                    )}
+        {/* ------------------------------------------------ Bühne + Automat */}
+        <section className="relative flex min-w-0 flex-1 flex-col items-stretch gap-2">
+          <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl bg-gb0/35" style={{ boxShadow: 'inset 0 0 0 1.5px rgba(155,188,15,.15)' }}>
+            {animating && last ? (
+              <>
+                {comboName && (
+                  <div key={comboName} className="pop mb-8 rounded-xl bg-gbx px-4 py-1 text-[17px] font-black uppercase tracking-wide text-gb0 shadow-[0_0_24px_rgba(217,240,138,.7)]">
+                    {comboName}{(run.comboLv[last.combo] ?? 0) > 0 && <span className="ml-1.5 text-[11px]">St. {run.comboLv[last.combo]! + 1}</span>}
                   </div>
-                );
-              })}
+                )}
+                <div className="flex gap-2">
+                  {last.played.map((t, i) => {
+                    const scores = last.scoring.includes(i);
+                    const st = cur?.kind === 'sym' && cur.tile === i ? cur : null;
+                    return (
+                      <div key={t.id} className={`relative transition-opacity ${scores ? '' : 'opacity-35'}`}>
+                        <span
+                          key={hitTile === i ? `h${k}` : 'n'}
+                          className={`lcd card-in flex h-[54px] w-[48px] items-center justify-center rounded-xl ${hitTile === i ? 'cell-hit' : ''}`}
+                          style={{ animationDelay: hitTile === i ? undefined : `${i * 60}ms`, boxShadow: hitTile === i ? '0 0 0 2.5px #0f380f, 0 0 18px rgba(217,240,138,.9)' : undefined }}
+                        >
+                          <Glyph name={t.sym} size={38} />
+                        </span>
+                        {st && (
+                          <div key={`f${k}`} className="float-up bottom-full left-1/2 z-10 mb-1 rounded-lg bg-gb0 px-2 py-0.5 text-center text-[13px] font-black text-gbx text-glow">
+                            {st.points !== 0 && <span>{st.points > 0 ? '+' : ''}{st.points}</span>}
+                            {st.text && <span className="block text-[10px]">{st.text}</span>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {cur?.kind === 'info' && (
+                  <div key={`i${k}`} className="pop absolute inset-x-0 top-[40%] z-20 text-center">
+                    <span className="rounded-xl bg-gbx px-4 py-1.5 text-[20px] font-black text-gb0 shadow-[0_0_30px_#d9f08a]">{cur.text}</span>
+                  </div>
+                )}
+                {totalPhase && (last.jackpot || p.score >= p.target) && <Sparks />}
+              </>
+            ) : preview && previewBase ? (
+              <button className="fade-in flex flex-col items-center gap-0.5" {...hold(() => comboInfo(preview.combo, run.comboLv[preview.combo] ?? 0))}>
+                <span className="text-[19px] font-black uppercase tracking-wide text-gbx text-glow">{COMBOS[preview.combo].name}</span>
+                <span className="text-[11px] font-semibold text-gb2">
+                  Stufe {(run.comboLv[preview.combo] ?? 0) + 1} · <b className="num text-gb3">{previewBase.p}</b> Punkte × <b className="num text-gb3">{previewBase.m}</b> Multi
+                </span>
+                <span className="text-[10px] text-gb2">{preview.scoring.length} von {selTiles.length} Symbolen zählen</span>
+              </button>
+            ) : (
+              <span className="px-4 text-center text-[12px] text-gb2">
+                {p.hand.length ? 'Wähle bis zu 5 Symbole: Paar, Drilling, Volles Haus … – dann Spielen. Schwache Symbole neu drehen.' : '…'}
+              </span>
+            )}
+          </div>
+
+          <div className="relative rounded-[18px] p-2" style={{ background: 'linear-gradient(180deg,#3a713a,#1d4a1d)', boxShadow: '0 10px 26px rgba(0,0,0,.45), inset 0 1px 0 rgba(217,240,138,.25), inset 0 0 0 2px #0f380f' }}>
+            <div className="flex items-end justify-center gap-1.5 pt-3">
+              {hand.map((t, i) => (
+                <HandTile key={t.id} tile={t} order={i} selected={sel.includes(t.id)} scoring={!!preview && preview.scoring.includes(selTiles.findIndex((x) => x.id === t.id))} onTap={() => canAct && toggle(t.id)} level={run.symLevels[t.sym]} />
+              ))}
+              {Array.from({ length: Math.max(0, p.handSize - hand.length) }, (_, i) => (
+                <span key={`e${i}`} className="aspect-[4/5] min-w-0 flex-1 rounded-xl border border-dashed border-gb1" style={{ maxWidth: 64 }} />
+              ))}
             </div>
-            {cur?.kind === 'chain' && (
-              <div key={`c${k}`} className="float-up z-10 rounded-lg bg-gbx px-2.5 py-1 text-[13px] font-black text-gb0" style={{ left: `${((cur.from + cur.to + 1) / 2 / n) * 100}%`, top: '38%' }}>
-                {cur.text}
-              </div>
-            )}
-            {curLine && run.lines.length > 1 && (
-              <div className="absolute -top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-gb0 px-2.5 py-0.5 text-[10px] font-extrabold text-gbx shadow-[0_0_10px_rgba(217,240,138,.5)]">
-                <LineIcon rows={curLine.rows} />{LINES[curLine.id].name}
-              </div>
-            )}
-            {cur?.kind === 'line' && (
-              <div key={`l${k}`} className="pop absolute inset-x-0 top-[38%] z-20 text-center">
-                <span className="rounded-xl bg-gb0 px-3 py-1 text-[17px] font-black text-gbx shadow-[0_0_20px_rgba(217,240,138,.6)]">= {fmt(cur.total)}</span>
-              </div>
-            )}
-            {cur?.kind === 'info' && (
-              <div key={`i${k}`} className="pop absolute inset-x-0 top-[36%] z-20 text-center">
-                <span className="rounded-xl bg-gbx px-4 py-1.5 text-[20px] font-black text-gb0 shadow-[0_0_30px_#d9f08a]">{cur.text}</span>
-              </div>
-            )}
-            {totalPhase && last && (last.jackpot || p.score >= p.target) && <Sparks />}
+            <button className="absolute right-2 top-1 text-[9px] font-bold uppercase text-gb2" onClick={() => setSorted(!sorted)}>{sorted ? 'sortiert' : 'unsortiert'} ⇅</button>
+            <span className="absolute left-2 top-1 text-[9px] font-bold uppercase text-gb2">Stapel {p.deck.length}</span>
           </div>
         </section>
 
-        {/* ------------------------------------------------ Hebel */}
+        {/* ------------------------------------------------ Wertung + Knöpfe */}
         <aside className="flex w-[118px] shrink-0 flex-col items-stretch justify-center gap-1.5">
           <ScoreBox label="Punkte" value={fmt(Math.round(pVal))} bump={k} />
           <ScoreBox label="× Multi" value={fmtMult(showM).slice(1)} bump={k} strong />
@@ -343,29 +274,20 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
             <span className={`text-[9px] font-bold uppercase ${showT !== null ? 'text-gb1' : 'text-gb2'}`}>= Gesamt</span>
             <span className="num text-[17px] leading-none">{showT !== null ? fmt(showT) : '–'}</span>
           </div>
-          {p.spinning ? (
-            <button
-              className="px-btn btn-violet glow mx-auto mt-1 flex aspect-square w-[96px] flex-col items-center justify-center rounded-full text-[15px]"
-              onPointerDown={() => nextReel >= 0 && stopReel(nextReel)}
-            >
-              Stopp
-              <span className="text-[9px] font-bold normal-case opacity-70">Walze {nextReel + 1}</span>
-            </button>
-          ) : (
-            <button
-              className={`px-btn mx-auto mt-1 flex aspect-square w-[96px] flex-col items-center justify-center rounded-full text-[15px] ${canSpin ? 'glow' : ''}`}
-              disabled={!canSpin}
-              onClick={() => { sfx.spin(); dispatch({ type: 'spin' }); }}
-            >
-              Dreh
-              <span className="num text-[10px] opacity-70">{p.spinsLeft} übrig</span>
-            </button>
-          )}
-          <span className="text-center text-[9px] leading-tight text-gb2">{p.spinning ? 'Walze antippen = anhalten' : `Tempo ${p.speed}/s`}</span>
+          <button
+            className={`px-btn mx-auto mt-1 flex aspect-square w-[88px] flex-col items-center justify-center rounded-full text-[15px] ${canAct && sel.length ? 'glow' : ''}`}
+            disabled={!canAct || !sel.length}
+            onClick={doPlay}
+          >
+            Spielen
+            <span className="num text-[10px] opacity-70">{p.plays} Züge</span>
+          </button>
+          <button className="px-btn btn-dark py-2 text-[11px]" disabled={!canAct || !sel.length || p.redraws <= 0} onClick={doRedraw}>
+            Neu drehen · {p.redraws}
+          </button>
         </aside>
       </div>
 
-      {/* ------------------------------------------------ Ringband */}
       <RingRail run={run} active={ringActive} text={cur?.kind === 'ring' ? cur.text : undefined} stepKey={k} />
 
       {intro && overlay === 'play' && (
@@ -373,13 +295,26 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
           <div className="pop panel-solid px-8 py-4 text-center">
             <div className="text-[11px] font-bold uppercase tracking-widest text-gb2">Akt {actOf(run.level)} · {levelTitle(run)}</div>
             <Title className="text-[24px]">{LEVEL_NAMES[pos - 1]}</Title>
-            <div className="text-[13px] font-semibold text-gb3">Ziel: <b className="num text-gbx">{fmt(p.target)}</b> Punkte in {p.spinsLeft} Drehs</div>
+            <div className="text-[13px] font-semibold text-gb3">Ziel: <b className="num text-gbx">{fmt(p.target)}</b> Punkte in {p.plays} Zügen</div>
             {p.rule && <div className="mt-1 text-[12px] font-bold text-gbx">☠ {p.rule.name}: <span className="font-medium text-gb3">{p.rule.desc}</span></div>}
           </div>
         </div>
       )}
       {overlay === 'cleared' && run.payout && <ClearedPanel run={run} dispatch={dispatch} />}
       {overlay === 'gameover' && run.summary && <SummaryPanel run={run} onMenu={onMenu} dispatch={dispatch} />}
+    </div>
+  );
+}
+
+function Pips({ label, n, total, small }: { label: string; n: number; total: number; small?: boolean }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span className="text-[10px] font-bold uppercase text-gb2">{label}</span>
+      <span className="flex gap-1">
+        {Array.from({ length: total }, (_, i) => (
+          <span key={i} className={`${small ? 'h-2 w-2' : 'h-3 w-3'} rounded-full transition-all duration-300 ${i < n ? 'bg-gbx shadow-[0_0_6px_#d9f08a]' : 'bg-gb0 ring-1 ring-gb1'}`} />
+        ))}
+      </span>
     </div>
   );
 }
@@ -392,6 +327,7 @@ function ScoreBox({ label, value, bump, strong }: { label: string; value: string
     </div>
   );
 }
+
 
 export function RingRail({ run, active = -1, text, stepKey = 0, onPick, selected }: {
   run: Run; active?: number; text?: string; stepKey?: number; onPick?: (i: number) => void; selected?: number;
@@ -421,7 +357,7 @@ export function RingRail({ run, active = -1, text, stepKey = 0, onPick, selected
 
 function ClearedPanel({ run, dispatch }: { run: Run; dispatch: Dispatch<Action> }) {
   const pay = run.payout!;
-  const rows: [string, number][] = [['Ebene geschafft', pay.base], [`Drehs übrig (${pay.spins})`, pay.spins], ['Zinsen (je 5 Gold)', pay.interest]];
+  const rows: [string, number][] = [['Ebene geschafft', pay.base], [`Züge übrig (${pay.spins})`, pay.spins], ['Zinsen (je 5 Gold)', pay.interest]];
   return (
     <div className="fade-in absolute inset-0 z-40 flex items-center justify-center bg-gbk/60">
       <Sparks n={34} />

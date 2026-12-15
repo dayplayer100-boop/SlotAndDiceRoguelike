@@ -1,25 +1,26 @@
 import { useState, type Dispatch, type ReactNode } from 'react';
 import { Glyph, RingGlyph } from '../art/icons';
-import { LINE_ORDER, LINES, RARITY, RELICS, SYMBOLS } from '../game/data';
-import { rerollPrice, sellValue, type Action } from '../game/engine';
+import { COMBO_ORDER as COMBO_LIST, COMBOS, RARITY, RELICS, SYMBOLS } from '../game/data';
+import { bagCounts, MIN_BAG, rerollPrice, sellValue, type Action } from '../game/engine';
+import { comboBase } from '../game/score';
 import { RINGS } from '../game/rings';
-import type { PackKind, PackOption, Reel, Run, ShopItem, Sym } from '../game/types';
-import { Gold, LineIcon, Modal, Rarity, RelicIcon, SymTile, Title } from './common';
-import { hold, relicInfo, ringInfo, symInfo, type Info } from './Info';
+import type { ComboId, PackKind, PackOption, Run, ShopItem, Sym } from '../game/types';
+import { Gold, Modal, Rarity, RelicIcon, SymTile, Title } from './common';
+import { bagInfo, comboInfo, hold, relicInfo, ringInfo, symInfo, type Info } from './Info';
 import { levelTitle, RingRail } from './Play';
 
 const PACKS: Record<PackKind, { name: string; desc: string; icon: string }> = {
-  symbol: { name: 'Symbol-Pack', desc: 'Wähle 1 von 3 Symbolen und lege es auf eine Walze.', icon: 'seven' },
+  symbol: { name: 'Symbol-Pack', desc: 'Wähle 1 von 3 Symbolen – sie kommen in deinen Automaten.', icon: 'seven' },
+  plan: { name: 'Bauplan-Pack', desc: 'Wähle 1 von 3 Kombos und verbessere sie um eine Stufe.', icon: 'plan' },
   ring: { name: 'Ring-Pack', desc: 'Wähle 1 von 3 Ringen.', icon: 'ring' },
   relic: { name: 'Relikt-Pack', desc: 'Wähle 1 von 3 Relikten.', icon: 'crown' },
 };
 
 const SERVICES = {
-  remove: { name: 'Feld entfernen', desc: 'Entferne ein Feld von einer Walze – z. B. eine Niete.', icon: 'blank' },
+  remove: { name: 'Symbol entfernen', desc: 'Entferne ein Symbol aus deinem Automaten – z. B. eine Niete.', icon: 'blank' },
   upgrade: { name: 'Symbol schleifen', desc: 'Ein Symboltyp gibt dauerhaft +50% Punkte.', icon: 'gem' },
   slot: { name: 'Ringplatz', desc: '+1 Platz für Ringe.', icon: 'box' },
-  line: { name: 'Gewinnlinie', desc: 'Eine weitere Linie wird gewertet – mit allen Ringen. Ergebnisse werden addiert.', icon: 'reel' },
-  reel: { name: 'Walze +1', desc: 'Eine weitere Walze (max. 5) – Kopie einer deiner Walzen. Längere Ketten möglich.', icon: 'reel' },
+  hand: { name: 'Handgröße +1', desc: 'Der Automat zeigt dir 1 Symbol mehr zur Auswahl (max. 10).', icon: 'reel' },
 } as const;
 
 function itemView(it: ShopItem, run: Run): { name: string; desc: string; rarity?: number; icon: ReactNode; info: () => Info } {
@@ -34,18 +35,25 @@ function itemView(it: ShopItem, run: Run): { name: string; desc: string; rarity?
     }
     case 'pack':
       return { name: PACKS[it.pack].name, desc: PACKS[it.pack].desc, icon: <PackArt kind={it.pack} />, info: () => ({ title: PACKS[it.pack].name, sub: 'Booster-Pack', desc: PACKS[it.pack].desc }) };
+    case 'plan':
+      return planView(it.combo, run);
     default: {
       const sv = SERVICES[it.service];
-      if (it.service === 'line') {
-        const next = LINE_ORDER.find((l) => !run.lines.includes(l));
-        const ld = next ? LINES[next] : null;
-        const name = ld ? `Linie: ${ld.name}` : sv.name;
-        const desc = `${ld?.desc ?? ''} ${sv.desc}`;
-        return { name, desc, icon: ld ? <LineIcon rows={ld.rows(run.reels.length)} cell={6} /> : null, info: () => ({ title: name, sub: 'Dienst', desc }) };
-      }
       return { name: sv.name, desc: sv.desc, icon: <span className="inv"><Glyph name={sv.icon} size={26} /></span>, info: () => ({ title: sv.name, sub: 'Dienst', desc: sv.desc }) };
     }
   }
+}
+
+function planView(c: ComboId, run: Run) {
+  const lv = run.comboLv[c] ?? 0;
+  const d = COMBOS[c];
+  const nb = comboBase(c, lv + 1);
+  return {
+    name: `Bauplan: ${d.name}`,
+    desc: `Stufe ${lv + 1} → ${lv + 2}: ${nb.p} Punkte × ${nb.m} Multi (+${d.lp} / +${d.lm}).`,
+    icon: <span className="inv"><Glyph name="plan" size={40} /></span>,
+    info: () => comboInfo(c, lv),
+  };
 }
 
 function PackArt({ kind, size = 46 }: { kind: PackKind; size?: number }) {
@@ -118,7 +126,7 @@ export function ShopView({ run, dispatch }: { run: Run; dispatch: Dispatch<Actio
 
 function ItemCard({ it, run, delay, dispatch }: { it: ShopItem; run: Run; delay: number; dispatch: Dispatch<Action> }) {
   const v = itemView(it, run);
-  const label = it.kind === 'ring' ? 'Ring' : it.kind === 'relic' ? 'Relikt' : 'Pack';
+  const label = it.kind === 'ring' ? 'Ring' : it.kind === 'relic' ? 'Relikt' : it.kind === 'plan' ? 'Bauplan' : 'Pack';
   return (
     <div className={`panel card-in flex min-h-0 flex-col items-center gap-1 p-2 text-center ${it.sold ? 'opacity-35' : ''}`} style={{ animationDelay: `${delay}ms` }} {...hold(v.info)}>
       <span className="text-[9px] font-bold uppercase tracking-wider text-gb2">{label}</span>
@@ -135,12 +143,13 @@ function ItemCard({ it, run, delay, dispatch }: { it: ShopItem; run: Run; delay:
 
 // ================================================================ Packs
 
-function optionView(o: PackOption): { name: string; desc: string; rarity?: number; icon: ReactNode; info: () => Info } {
+function optionView(o: PackOption, run: Run): { name: string; desc: string; rarity?: number; icon: ReactNode; info: () => Info } {
   if (o.kind === 'symbol') return { name: `${o.count > 1 ? `${o.count}× ` : ''}${SYMBOLS[o.sym].name}`, desc: SYMBOLS[o.sym].desc, icon: <SymTile sym={o.sym} size={58} info={false} />, info: () => symInfo(o.sym) };
   if (o.kind === 'ring') {
     const g = RINGS[o.ring];
     return { name: g.name, desc: g.desc, rarity: g.rarity, icon: <span className="inv"><RingGlyph rarity={g.rarity} size={58} /></span>, info: () => ringInfo(o.ring) };
   }
+  if (o.kind === 'plan') return planView(o.combo, run);
   const r = RELICS[o.relic];
   return { name: r.name, desc: r.desc, rarity: r.rarity, icon: <span className="inv"><Glyph name={r.icon} size={58} /></span>, info: () => relicInfo(o.relic) };
 }
@@ -157,7 +166,7 @@ export function PackView({ run, dispatch }: { run: Run; dispatch: Dispatch<Actio
       </div>
       <div className="flex min-h-0 flex-1 items-stretch justify-center gap-3">
         {pack.options.map((o, i) => {
-          const v = optionView(o);
+          const v = optionView(o, run);
           return (
             <button
               key={i}
@@ -183,21 +192,18 @@ export function PackView({ run, dispatch }: { run: Run; dispatch: Dispatch<Actio
 
 // ================================================================ Auswahl-Dialoge
 
-export function ReelRow({ reel, n, size = 26, onPick, onTile, levels }: {
-  reel: Reel; n: number; size?: number; onPick?: () => void; onTile?: (i: number) => void; levels?: Partial<Record<Sym, number>>;
-}) {
-  const Wrap = onPick ? 'button' : 'div';
+/** Alle Symbole des Automaten als Raster (gruppiert). */
+export function BagGrid({ run, size = 30, onTile }: { run: Run; size?: number; onTile?: (index: number) => void }) {
+  const order = bagCounts(run.bag).map(([y]) => y);
+  const tiles = run.bag.map((sym, i) => ({ sym, i })).sort((a, b) => order.indexOf(a.sym) - order.indexOf(b.sym));
   return (
-    <Wrap className={`flex w-full items-center gap-2 rounded-xl bg-gb0/60 px-2 py-1.5 text-left ${onPick ? 'transition-colors hover:bg-gb1 active:bg-gb1' : ''}`} onClick={onPick}>
-      <span className="w-12 shrink-0 text-[10px] font-bold uppercase text-gb2">Walze {n}<span className="block num text-gb3">{reel.strip.length} F.</span></span>
-      <span className="flex flex-wrap gap-1">
-        {reel.strip.map((s, i) => (
-          onTile
-            ? <button key={i} className="rounded-[9px] transition-transform active:scale-90" onClick={() => onTile(i)}><SymTile sym={s} size={size} level={levels?.[s]} info={false} /></button>
-            : <SymTile key={i} sym={s} size={size} level={levels?.[s]} />
-        ))}
-      </span>
-    </Wrap>
+    <div className="flex flex-wrap gap-1">
+      {tiles.map(({ sym, i }) => (
+        onTile
+          ? <button key={i} className="rounded-[9px] transition-transform active:scale-90" onClick={() => onTile(i)}><SymTile sym={sym} size={size} level={run.symLevels[sym]} info={false} /></button>
+          : <SymTile key={i} sym={sym} size={size} level={run.symLevels[sym]} />
+      ))}
+    </div>
   );
 }
 
@@ -206,19 +212,12 @@ export function PendingModal({ run, dispatch }: { run: Run; dispatch: Dispatch<A
   const cancel = () => dispatch({ type: 'cancelPending' });
   let title = '';
   let body: ReactNode = null;
-  if (p.kind === 'symbolTarget') {
-    title = `${p.count}× ${SYMBOLS[p.sym].name} – auf welche Walze?`;
-    body = run.reels.map((r, i) => <ReelRow key={r.id} reel={r} n={i + 1} levels={run.symLevels} onPick={() => dispatch({ type: 'chooseReel', reelId: r.id })} />);
-  } else if (p.kind === 'removeSymbol' && !p.reelId) {
-    title = 'Von welcher Walze entfernen?';
-    body = run.reels.map((r, i) => <ReelRow key={r.id} reel={r} n={i + 1} levels={run.symLevels} onPick={r.strip.length > 3 ? () => dispatch({ type: 'chooseReel', reelId: r.id }) : undefined} />);
-  } else if (p.kind === 'removeSymbol') {
-    const i = run.reels.findIndex((r) => r.id === p.reelId);
-    title = 'Welches Feld entfernen?';
-    body = <ReelRow reel={run.reels[i]} n={i + 1} size={38} levels={run.symLevels} onTile={(k) => dispatch({ type: 'chooseSymbol', index: k })} />;
+  if (p.kind === 'removeSymbol') {
+    title = `Welches Symbol entfernen? (${run.bag.length} im Automaten, mind. ${MIN_BAG})`;
+    body = <BagGrid run={run} size={36} onTile={(i) => dispatch({ type: 'chooseSymbol', index: i })} />;
   } else if (p.kind === 'upgradeSymbol') {
     title = 'Welches Symbol schleifen? (+50% Punkte)';
-    const syms = [...new Set(run.reels.flatMap((r) => r.strip))].filter((y) => y !== 'blank');
+    const syms = [...new Set(run.bag)].filter((y) => y !== 'blank' && y !== 'wild');
     body = (
       <div className="flex flex-wrap justify-center gap-2">
         {syms.map((y) => (
@@ -259,17 +258,24 @@ export function BagModal({ run, onClose }: { run: Run; onClose: () => void }) {
       <div className="mb-2 flex items-center gap-3">
         <Title className="text-[17px]">Tasche</Title>
         <Gold n={run.gold} className="text-[13px] text-gbx" />
+        <span className="text-[12px] font-bold text-gb3">Hand {run.handSize}</span>
         {run.permMult > 1 && <span className="text-[12px] font-bold text-gbx">Dauer-Multi {Math.round(run.permMult * 100) / 100}×</span>}
         <button className="px-btn btn-dark ml-auto px-3 py-1.5" onClick={onClose}>Schließen</button>
       </div>
-      <div className="flex flex-col gap-1.5">
-        {run.reels.map((r, i) => <ReelRow key={r.id} reel={r} n={i + 1} levels={run.symLevels} />)}
-      </div>
-      <div className="mt-3 text-[10px] font-bold uppercase text-gb2">Gewinnlinien ({run.lines.length}/{LINE_ORDER.length})</div>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        {run.lines.map((l) => (
-          <span key={l} className="flex items-center gap-1.5 rounded-xl bg-gb0/60 px-2 py-1 text-[11px] font-bold text-gbx"><LineIcon rows={LINES[l].rows(run.reels.length)} cell={5} />{LINES[l].name}</span>
-        ))}
+      <div className="text-[10px] font-bold uppercase text-gb2" {...hold(() => bagInfo(run.bag, run.symLevels))}>Automat ({run.bag.length} Symbole)</div>
+      <div className="mt-1"><BagGrid run={run} size={28} /></div>
+      <div className="mt-3 text-[10px] font-bold uppercase text-gb2">Kombos (Punkte × Multi)</div>
+      <div className="mt-1 grid grid-cols-3 gap-1.5">
+        {COMBO_LIST.map((c) => {
+          const l = run.comboLv[c] ?? 0;
+          const b = comboBase(c, l);
+          return (
+            <div key={c} className="flex items-center justify-between rounded-lg bg-gb0/60 px-2 py-1 text-[11px]" {...hold(() => comboInfo(c, l))}>
+              <b className="text-gbx">{COMBOS[c].name}{l > 0 && <span className="ml-1 text-[9px] text-gb2">St. {l + 1}</span>}</b>
+              <span className="num text-gb3">{b.p} × {b.m}</span>
+            </div>
+          );
+        })}
       </div>
       <div className="mt-3 text-[10px] font-bold uppercase text-gb2">Ringe (wirken links → rechts · im Laden antippen zum Verschieben)</div>
       <div className="mt-1 flex flex-wrap gap-1.5">

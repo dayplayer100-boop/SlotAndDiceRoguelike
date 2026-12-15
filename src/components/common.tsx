@@ -134,14 +134,3 @@ export function useFlag(key: unknown, ms: number) {
   }, [key, ms]);
   return on;
 }
-
-/** Mini-Raster einer Gewinnlinie (3 Reihen × Walzen). */
-export function LineIcon({ rows, cell = 4 }: { rows: number[]; cell?: number }) {
-  return (
-    <span className="inline-grid shrink-0 gap-[1.5px] rounded-[3px] bg-gb0 p-[2px]" style={{ gridTemplateColumns: `repeat(${rows.length}, ${cell}px)` }}>
-      {[0, 1, 2].flatMap((r) => rows.map((rr, i) => (
-        <span key={`${r}-${i}`} className={`rounded-[1px] ${rr === r ? 'bg-gbx' : 'bg-gb1'}`} style={{ width: cell, height: cell }} />
-      )))}
-    </span>
-  );
-}

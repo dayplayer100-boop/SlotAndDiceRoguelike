@@ -1,6 +1,6 @@
 # Reel Rogue 🎰
 
-Score-Roguelike am Spielautomaten im Querformat (Gameboy-Look, modern animiert, komplett auf Deutsch): Walzen per Antippen stoppen, Punkte × Multi, Ebenen mit Punktezielen, Ringe, Relikte, Booster-Packs, Endlosmodus, Prestige.
+Score-Roguelike am Spielautomaten im Querformat (Gameboy-Look, modern animiert, komplett auf Deutsch): Der Automat dreht eine Hand aus Symbolen, du legst Kombos (Paar, Drilling, Volles Haus …) für Punkte × Multi. Ebenen mit Punktezielen, Ringe, Relikte, Baupläne, Booster-Packs, Endlosmodus, Prestige.
 React + Vite + Tailwind + Capacitor (Android).
 
 ```sh

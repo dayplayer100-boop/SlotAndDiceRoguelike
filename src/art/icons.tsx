@@ -205,6 +205,14 @@ const EXTRA: Record<string, ReactNode> = {
       <circle cx="16" cy="16.5" r="4.5" fill={H} {...st} />
     </>
   ),
+  plan: (
+    <>
+      <path d="M7 4 L22 4 L26 8 L26 28 L7 28z" fill={H} {...st} />
+      <path d="M22 4 L22 8 L26 8" fill={L} {...st} strokeWidth={1.5} />
+      <path d="M11 12 L22 12 M11 16 L22 16 M11 20 L18 20" stroke={M} strokeWidth={2} strokeLinecap="round" />
+      <path d="M17 24 l2 -2 l2 2 l-2 2z" fill={D} />
+    </>
+  ),
   shard: (
     <>
       <path d="M16 2 L24 12 L16 30 L8 12z" fill={L} {...st} />

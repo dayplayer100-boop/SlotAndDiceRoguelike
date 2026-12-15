@@ -1,62 +1,78 @@
 import { describe, expect, it } from 'vitest';
-import { LINES, MACHINE_ORDER, MACHINES, RELICS, START_REELS, SYMBOLS } from '../src/game/data';
+import { COMBOS, MACHINE_ORDER, MACHINES, RELICS, SYMBOLS } from '../src/game/data';
 import {
-  cellIndex, deserialize, FINAL_LEVEL, initialState, reduce, serialize, targetFor, type Action,
+  deserialize, FINAL_LEVEL, initialState, reduce, serialize, targetFor, type Action,
 } from '../src/game/engine';
 import { applyRings, RINGS } from '../src/game/rings';
-import { findChains, scoreLine } from '../src/game/score';
-import type { GameState, RingInst, Sym } from '../src/game/types';
+import { findCombo, scoreHand } from '../src/game/score';
+import type { GameState, RingInst, Sym, Tile } from '../src/game/types';
 
 const play = (s: GameState, ...as: Action[]) => as.reduce(reduce, s);
-const lctx = { relics: [] as string[], symLevels: {}, permMult: 1 };
+const hctx = { relics: [] as string[], symLevels: {}, comboLv: {}, permMult: 1 };
 const ring = (key: string, grow = 0): RingInst => ({ uid: key, key, grow });
+const S = (t: string) => t.split(' ') as Sym[];
 
-describe('Wertung', () => {
-  it('Ketten: Regenbogen verbindet, Nieten trennen', () => {
-    expect(findChains(['cherry', 'wild', 'cherry']).map((c) => [c.sym, c.n])).toEqual([['cherry', 3]]);
-    expect(findChains(['wild', 'lemon', 'blank', 'lemon']).map((c) => [c.sym, c.n])).toEqual([['lemon', 2], ['lemon', 1]]);
-    expect(findChains(['cherry', 'wild', 'lemon']).map((c) => c.n)).toEqual([2, 1]);
+describe('Kombos', () => {
+  it('erkennt Kombos, Regenbogen ist Joker, Nieten zählen nie', () => {
+    const c = (t: string) => findCombo(S(t)).combo;
+    expect(c('cherry lemon bell')).toBe('single');
+    expect(c('cherry cherry bell')).toBe('pair');
+    expect(c('cherry cherry bell bell')).toBe('twoPair');
+    expect(c('cherry cherry cherry')).toBe('triple');
+    expect(c('cherry lemon bell bar seven')).toBe('rainbow');
+    expect(c('cherry bell heart cherry bell')).toBe('twoPair');
+    expect(c('cherry bar heart bar wild')).toBe('triple');
+    expect(c('cherry lemon heart heart lemon')).toBe('set'); // alles Süß;
+    expect(c('coin gem bell cherry gem')).toBe('pair');
+    expect(c('coin gem lemon bar coin')).toBe('pair');
+    expect(c('cherry cherry cherry lemon lemon')).toBe('fullHouse');
+    expect(c('cherry cherry wild lemon lemon')).toBe('fullHouse');
+    expect(c('bar bar bar bar blank')).toBe('four');
+    expect(c('bar bar wild bar wild')).toBe('five');
+    expect(c('coin gem bell bar wild')).toBe('set'); // alles Schatz
+    expect(c('blank blank cherry')).toBe('single');
+    expect(findCombo(S('cherry cherry bell')).scoring).toEqual([0, 1]);
+    expect(findCombo(S('cherry lemon bar')).scoring).toEqual([2]); // stärkstes Symbol
   });
 
-  it('Kette: jedes Symbol zählt n-fach, dazu Ketten-Multi', () => {
-    const r = scoreLine(['cherry', 'cherry', 'cherry'], lctx);
-    expect(r.steps.at(-1)).toMatchObject({ p: r.points, m: r.mult }); // laufende Werte für die Anzeige
-    expect(r.points).toBe(27); // 3 × 3 × 3
-    expect(r.mult).toBe(5); // 1 + 4
-    expect(scoreLine(['cherry', 'lemon', 'bell'], lctx)).toMatchObject({ points: 13, mult: 1 });
+  it('Wertung: Kombo-Basis + Symbolpunkte, Multi, laufende Werte', () => {
+    const r = scoreHand(S('cherry cherry cherry'), hctx);
+    expect(r.points).toBe(30 + 9);
+    expect(r.mult).toBe(3);
+    expect(r.steps[0]).toMatchObject({ kind: 'combo', combo: 'triple' });
+    expect(r.steps.at(-1)).toMatchObject({ p: r.points, m: r.mult });
+    expect(scoreHand(S('gem gem'), hctx)).toMatchObject({ points: 18, mult: 8 }); // (2+3+3)
+    expect(scoreHand(S('star star'), hctx).mult).toBe(4.5); // 2 × 1.5 × 1.5
+    expect(scoreHand(S('seven seven seven'), hctx)).toMatchObject({ jackpot: true, mult: 6 });
+    expect(scoreHand(S('seven seven'), { ...hctx, relics: ['rigged'] }).jackpot).toBe(true);
+    expect(scoreHand(S('cherry cherry'), { ...hctx, comboLv: { pair: 2 } })).toMatchObject({ points: 10 + 30 + 6, mult: 4 });
+    expect(scoreHand(S('heart heart'), hctx).extraPlays).toBe(1);
+    expect(scoreHand(S('blank blank'), { ...hctx, relics: ['blackHole'] }).combo).toBe('pair');
   });
 
-  it('Sonder-Symbole: Stern ×1.5, Schädel ×2/−5, Diamant +2 M, Münze Gold, Jackpot', () => {
-    expect(scoreLine(['star', 'bar', 'blank'], lctx)).toMatchObject({ points: 10, mult: 1.5 });
-    expect(scoreLine(['skull', 'bar', 'blank'], lctx)).toMatchObject({ points: 5, mult: 2 });
-    expect(scoreLine(['gem', 'blank', 'coin'], lctx)).toMatchObject({ points: 3, mult: 3, gold: 1 });
-    const j = scoreLine(['seven', 'seven', 'seven'], lctx);
-    expect(j.jackpot).toBe(true);
-    expect(j.mult).toBe(10); // (1+4) × 2
-    expect(scoreLine(['seven', 'seven', 'blank'], { ...lctx, relics: ['rigged'] }).jackpot).toBe(true);
-  });
-
-  it('Boss-Regeln: Verbot und halbe Ketten', () => {
-    expect(scoreLine(['cherry', 'cherry', 'bar'], { ...lctx, ban: 'cherry' })).toMatchObject({ points: 10, mult: 1 });
-    expect(scoreLine(['cherry', 'cherry', 'cherry'], { ...lctx, halfChain: true }).mult).toBe(3);
+  it('Boss-Regeln: Verbot und halbe Kombos', () => {
+    expect(scoreHand(S('cherry cherry bar'), { ...hctx, ban: 'cherry' })).toMatchObject({ combo: 'single', points: 15 });
+    expect(scoreHand(S('cherry cherry cherry cherry'), { ...hctx, halfMult: true }).mult).toBe(3);
   });
 
   it('Ringe wirken von links nach rechts', () => {
-    const ctx = { line: ['cherry', 'lemon', 'bell'] as Sym[], chains: [], firstSpin: false, lastSpin: false, gold: 0, ringSlots: 5, rand: 0.9, mythics: 0 };
-    expect(applyRings([ring('iron'), ring('glass')], ctx, 10, 1).mult).toBe(15); // (1+4)×3
-    expect(applyRings([ring('glass'), ring('iron')], ctx, 10, 1).mult).toBe(7); // 1×3+4
+    const ctx = { line: S('cherry lemon bell'), played: S('cherry lemon bell blank'), combo: 'single' as const, chains: [], firstSpin: false, lastSpin: false, gold: 0, ringSlots: 5, rand: 0.9, mythics: 0 };
+    expect(applyRings([ring('iron'), ring('glass')], ctx, 10, 1).mult).toBe(15);
+    expect(applyRings([ring('glass'), ring('iron')], ctx, 10, 1).mult).toBe(7);
     expect(applyRings([ring('copper'), ring('echo')], ctx, 10, 1).points).toBe(50);
-    expect(applyRings([ring('echo'), ring('mirror')], ctx, 10, 1).points).toBe(10); // keine Schleife
-    expect(applyRings([ring('iron')], ctx, 10, 1, 0).mult).toBe(1); // Ringsperre
-    expect(applyRings([ring('voidRing')], ctx, 10, 1).mult).toBe(5);
+    expect(applyRings([ring('echo'), ring('mirror')], ctx, 10, 1).points).toBe(10);
+    expect(applyRings([ring('iron')], ctx, 10, 1, 0).mult).toBe(1);
+    expect(applyRings([ring('blankEater')], ctx, 10, 1).points).toBe(30);
+    expect(applyRings([ring('pair')], { ...ctx, combo: 'pair' }, 10, 1).mult).toBe(7);
   });
 
   it('alle Inhalte haben Texte', () => {
-    for (const d of [...Object.values(SYMBOLS), ...Object.values(RELICS), ...Object.values(RINGS), ...Object.values(MACHINES)]) {
+    for (const d of [...Object.values(SYMBOLS), ...Object.values(RELICS), ...Object.values(RINGS), ...Object.values(MACHINES), ...Object.values(COMBOS)]) {
       expect(d.name.length).toBeGreaterThan(1);
       expect(d.desc.length).toBeGreaterThan(3);
     }
-    expect(Object.keys(RINGS).length).toBeGreaterThanOrEqual(28);
+    for (const m of Object.values(MACHINES)) expect(m.bag.length).toBeGreaterThanOrEqual(24);
+    expect(Object.keys(RINGS).length).toBeGreaterThanOrEqual(30);
   });
 });
 
@@ -65,170 +81,140 @@ function started(seed = 1, machine: GameState['meta']['unlocked'][number] = 'cla
   s.meta.unlocked = [...MACHINE_ORDER];
   return reduce(s, { type: 'startRun', machine, ascension: 0 });
 }
+const ids = (ts: Tile[]) => ts.map((t) => t.id);
 
 describe('Spielablauf', () => {
-  it('Ebene starten, drehen, Walzen stoppen, Punkte zählen', () => {
+  it('Ebene: Hand austeilen, neu drehen, spielen', () => {
     let s = started();
     const p0 = s.run!.play!;
     expect(p0.target).toBe(targetFor(1));
-    expect(reduce(s, { type: 'stopReel', reel: 0, pos: 0 })).toBe(s); // dreht noch nicht
-    s = reduce(s, { type: 'spin' });
-    expect(s.run!.play!.spinning).toBe(true);
-    expect(reduce(s, { type: 'spin' })).toBe(s);
-    s = play(s, { type: 'stopReel', reel: 0, pos: 0 }, { type: 'stopReel', reel: 1, pos: 0 });
-    expect(reduce(s, { type: 'stopReel', reel: 1, pos: 2 })).toBe(s); // schon gestoppt
-    s = reduce(s, { type: 'stopReel', reel: 2, pos: 0 });
+    expect(p0.hand).toHaveLength(8);
+    expect(p0.deck.length + p0.hand.length).toBe(s.run!.bag.length);
+    expect(reduce(s, { type: 'playHand', ids: ids(p0.hand.slice(0, 6)) })).toBe(s); // max. 5
+    s = reduce(s, { type: 'redraw', ids: ids(p0.hand.slice(0, 3)) });
+    expect(s.run!.play!.redraws).toBe(2);
+    expect(s.run!.play!.hand).toHaveLength(8);
+    expect(s.run!.play!.hand.map((t) => t.id)).not.toContain(p0.hand[0].id);
+    const h = s.run!.play!.hand;
+    s = reduce(s, { type: 'playHand', ids: ids(h.slice(0, 2)) });
     const p = s.run!.play!;
-    expect(p.spinning).toBe(false);
-    expect(p.last!.line).toEqual(['cherry', 'cherry', 'cherry']);
-    expect(p.score).toBe(135); // 27 × 5
-    expect(s.run!.screen).toBe('cleared');
+    expect(p.plays).toBe(3);
+    expect(p.last!.played.map((t) => t.id)).toEqual(ids(h.slice(0, 2)));
+    expect(p.score).toBe(p.last!.total);
+    expect(p.hand).toHaveLength(8);
   });
 
   it('geschaffte Ebene → Auszahlung → Laden → nächste Ebene', () => {
     let s = started();
-    s = play(s, { type: 'spin' }, { type: 'stopReel', reel: 0, pos: 0 }, { type: 'stopReel', reel: 1, pos: 0 }, { type: 'stopReel', reel: 2, pos: 0 });
+    s.run!.play!.target = 1;
+    s = reduce(s, { type: 'playHand', ids: [s.run!.play!.hand[0].id] });
+    expect(s.run!.screen).toBe('cleared');
     const pay = s.run!.payout!;
     expect(pay.total).toBe(pay.base + pay.spins + pay.interest);
-    const g = s.run!.gold;
     s = reduce(s, { type: 'collect' });
-    expect(s.run!.gold).toBe(g + pay.total);
     expect(s.run!.screen).toBe('shop');
     s = reduce(s, { type: 'leaveShop' });
     expect(s.run!.level).toBe(2);
     expect(s.run!.play!.target).toBe(targetFor(2));
   });
 
-  it('ohne Drehs unter dem Ziel → verloren, Splitter gutgeschrieben', () => {
+  it('ohne Spielzüge unter dem Ziel → verloren, Splitter gutgeschrieben', () => {
     let s = started();
-    s.run!.play!.target = 1e9;
-    for (let i = 0; i < 4; i++) s = play(s, { type: 'spin' }, { type: 'stopReel', reel: 0, pos: 7 }, { type: 'stopReel', reel: 1, pos: 7 }, { type: 'stopReel', reel: 2, pos: 7 });
+    s.run!.play!.target = 1e12;
+    for (let i = 0; i < 4; i++) s = reduce(s, { type: 'playHand', ids: [s.run!.play!.hand[0].id] });
     expect(s.run!.summary?.result).toBe('gameover');
     expect(s.meta.shards).toBe(s.run!.summary!.shards);
   });
 
-  it('Laden: Ring kaufen, verkaufen, Pack öffnen, Symbol einsetzen', () => {
+  it('Laden: Ring, Plan, Handgröße, Pack, Symbol entfernen', () => {
     let s = started();
-    s.run!.screen = 'shop';
+    s.run!.play!.target = 1;
+    s = play(s, { type: 'playHand', ids: [s.run!.play!.hand[0].id] }, { type: 'collect' });
     s.run!.gold = 100;
-    s = reduce(s, { type: 'reroll' });
-    expect(s.run!.gold).toBe(97);
-    const r = s.run!.shop.find((i) => i.kind === 'ring')!;
-    s = reduce(s, { type: 'buy', id: r.id });
+    const shop = s.run!.shop;
+    const r = shop.find((i) => i.kind === 'ring')!;
+    const plan = shop.find((i) => i.kind === 'plan')!;
+    const hand = shop.find((i) => i.kind === 'service' && i.service === 'hand')!;
+    s = play(s, { type: 'buy', id: r.id }, { type: 'buy', id: plan.id }, { type: 'buy', id: hand.id });
     expect(s.run!.rings).toHaveLength(1);
+    expect(Object.values(s.run!.comboLv)).toEqual([1]);
+    expect(s.run!.handSize).toBe(9);
     s = reduce(s, { type: 'sellRing', index: 0 });
     expect(s.run!.rings).toHaveLength(0);
+    const len = s.run!.bag.length;
     s.run!.shop.push({ id: 'pk', kind: 'pack', pack: 'symbol', price: 4, sold: false });
     s = play(s, { type: 'buy', id: 'pk' }, { type: 'pickOption', index: 0 });
-    const len = s.run!.reels[0].strip.length;
-    const p = s.run!.pending;
-    s = reduce(s, { type: 'chooseReel', reelId: s.run!.reels[0].id });
-    expect(s.run!.reels[0].strip.length).toBe(len + (p?.kind === 'symbolTarget' ? p.count : 0));
-    expect(s.run!.screen).toBe('shop');
-  });
-
-  it('alle Automaten starten mit 3 Walzen und 1 Linie', () => {
-    for (const m of MACHINE_ORDER) {
-      const r = started(1, m).run!;
-      expect(r.reels).toHaveLength(START_REELS);
-      expect(r.lines).toEqual(['mid']);
-    }
-    expect(LINES.down.rows(3)).toEqual([0, 1, 2]);
-    expect(LINES.up.rows(5)).toEqual([2, 1, 1, 0, 0]);
-    expect(LINES.vee.rows(5)).toEqual([0, 1, 2, 1, 0]);
-    expect(LINES.roof.rows(3)).toEqual([2, 0, 2]);
-  });
-
-  it('mehrere Linien werden einzeln gewertet und addiert', () => {
-    let s = started();
-    s.run!.lines = ['mid', 'top', 'down'];
-    s = play(s, { type: 'spin' }, { type: 'stopReel', reel: 0, pos: 1 }, { type: 'stopReel', reel: 1, pos: 1 }, { type: 'stopReel', reel: 2, pos: 1 });
-    const last = s.run!.play!.last!;
-    expect(last.lines.map((l) => l.id)).toEqual(['mid', 'top', 'down']);
-    const strips = s.run!.play!.strips;
-    expect(last.lines[1].line).toEqual(strips.map((st) => st[cellIndex(st, 1, 0)])); // obere Reihe = Feld +1
-    expect(last.total).toBe(last.lines.reduce((a, l) => a + l.total, 0));
-    expect(last.steps.filter((st) => st.kind === 'line')).toHaveLength(last.lines.filter((l) => l.total > 0).length);
-  });
-
-  it('Laden: Gewinnlinie und Walze kaufen', () => {
-    let s = started();
-    s.run!.screen = 'cleared';
-    s.run!.payout = { base: 0, spins: 0, interest: 0, total: 0 };
-    s = reduce(s, { type: 'collect' });
-    s.run!.gold = 100;
-    const line = s.run!.shop.find((i) => i.kind === 'service' && i.service === 'line')!;
-    const reel = s.run!.shop.find((i) => i.kind === 'service' && i.service === 'reel')!;
-    s = play(s, { type: 'buy', id: line.id }, { type: 'buy', id: reel.id });
-    expect(s.run!.lines).toEqual(['mid', 'top']);
-    expect(s.run!.reels).toHaveLength(4);
-    expect(s.run!.gold).toBe(100 - line.price - reel.price);
+    const added = s.run!.bag.length - len;
+    expect(added).toBeGreaterThanOrEqual(2);
+    const rm = s.run!.shop.find((i) => i.kind === 'service' && i.service === 'remove')!;
+    s = play(s, { type: 'buy', id: rm.id }, { type: 'chooseSymbol', index: 0 });
+    expect(s.run!.bag.length).toBe(len + added - 1);
     s = reduce(s, { type: 'leaveShop' });
-    expect(s.run!.play!.strips).toHaveLength(4);
+    expect(s.run!.play!.hand).toHaveLength(9);
   });
 
-  it('Magnet rastet auf das linke Symbol ein', () => {
-    let s = started();
-    s.run!.relics.push('magnet');
-    s = play(s, { type: 'spin' }, { type: 'stopReel', reel: 0, pos: 0 }, { type: 'stopReel', reel: 1, pos: 2 });
-    expect(s.run!.play!.stops[1]).toBe(1); // lemon→cherry daneben
-  });
-
-  it('Spielstände der alten Version behalten die Splitter', () => {
-    const old = { version: 5, rng: 1, meta: { shards: 33, totalShards: 50 }, run: { dice: [] }, events: [], eventSeq: 0 };
+  it('Spielstände älterer Versionen behalten die Splitter', () => {
+    const old = { version: 7, rng: 1, meta: { shards: 33, totalShards: 50, unlocked: ['classic', 'lucky'] }, run: { reels: [] }, events: [], eventSeq: 0 };
     const d = deserialize(JSON.stringify(old))!;
     expect(d.meta.shards).toBe(33);
+    expect(d.meta.unlocked).toEqual(['classic', 'lucky']);
     expect(d.run).toBeNull();
+    const v5 = deserialize(JSON.stringify({ ...old, version: 5, meta: { shards: 3, unlocked: ['rogue'] } }))!;
+    expect(v5.meta.unlocked).toEqual(['classic']);
     const s = started();
-    expect(deserialize(serialize(s))!.run!.play!.target).toBe(s.run!.play!.target);
-    // Build 11 (v6): Lauf bleibt, bekommt die Mittellinie
-    const v6 = JSON.parse(serialize(s));
-    v6.version = 6;
-    delete v6.run.lines;
-    const m = deserialize(JSON.stringify(v6))!;
-    expect(m.run!.lines).toEqual(['mid']);
-    expect(m.run!.level).toBe(1);
+    expect(deserialize(serialize(s))!.run!.play!.hand).toEqual(s.run!.play!.hand);
   });
 });
 
 // ------------------------------------------------------------ Bot (Balance)
 
-/** Bot mit menschlicher Treffsicherheit: wählt unter Landeplatz ±skill das beste Symbol. */
-export function bot(s: GameState, rnd: () => number, skill = 1) {
+function subsets(n: number, max: number): number[][] {
+  const out: number[][] = [];
+  for (let m = 1; m < 1 << n; m++) {
+    const sel: number[] = [];
+    for (let i = 0; i < n; i++) if (m & (1 << i)) sel.push(i);
+    if (sel.length <= max) out.push(sel);
+  }
+  return out;
+}
+
+/** Bot: spielt die punktstärkste Auswahl (ohne Ringe), dreht schwache Hände neu. */
+export function bot(s: GameState, rnd: () => number) {
   for (let guard = 0; guard < 20000 && s.run && !s.run.summary; guard++) {
     const r = s.run;
     const before = s;
     if (r.screen === 'play') {
       const p = r.play!;
-      if (!p.spinning) s = reduce(s, { type: 'spin' });
-      else {
-        const i = p.stops.findIndex((v) => v === null);
-        const st = p.strips[i];
-        const land = Math.floor(rnd() * st.length);
-        const left = i > 0 ? p.strips[i - 1][p.stops[i - 1]!] : null;
-        let best = land;
-        let bestV = -1e9;
-        for (let d = -skill; d <= skill; d++) {
-          const y = st[(land + d + st.length) % st.length];
-          const v = (left && (y === left || y === 'wild') && y !== 'blank' ? 20 : 0) + SYMBOLS[y].points + (['star', 'gem', 'skull'].includes(y) ? 6 : 0) - (y === 'blank' ? 5 : 0);
-          if (v > bestV) {
-            bestV = v;
-            best = land + d;
-          }
+      const ctx = { relics: r.relics, symLevels: r.symLevels, comboLv: r.comboLv, permMult: r.permMult, ban: p.rule?.sym };
+      let best: number[] = [0];
+      let bestV = -1;
+      for (const sel of subsets(p.hand.length, 5)) {
+        const h = scoreHand(sel.map((i) => p.hand[i].sym), ctx);
+        const v = h.points * h.mult;
+        if (v > bestV) {
+          bestV = v;
+          best = sel;
         }
-        s = reduce(s, { type: 'stopReel', reel: i, pos: best });
       }
+      const need = (p.target - p.score) / p.plays;
+      if (p.redraws > 0 && bestV < need) {
+        const keep = new Set(findCombo(best.map((i) => p.hand[i].sym)).scoring.map((k) => best[k]));
+        const toss = p.hand.map((_, i) => i).filter((i) => !keep.has(i)).slice(0, 5);
+        if (toss.length) {
+          s = reduce(s, { type: 'redraw', ids: toss.map((i) => p.hand[i].id) });
+          if (s !== before) continue;
+        }
+      }
+      s = reduce(s, { type: 'playHand', ids: best.map((i) => p.hand[i].id) });
     } else if (r.screen === 'cleared') s = reduce(s, { type: 'collect' });
     else if (r.screen === 'victory') s = reduce(s, { type: 'cashOut' });
     else if (r.screen === 'pack') {
-      s = reduce(s, { type: 'pickOption', index: 0 });
-      const pd = s.run!.pending;
-      if (pd?.kind === 'symbolTarget') s = reduce(s, { type: 'chooseReel', reelId: s.run!.reels[Math.floor(rnd() * s.run!.reels.length)].id });
-      else if (pd) s = reduce(s, { type: 'cancelPending' });
+      s = reduce(s, { type: 'pickOption', index: Math.floor(rnd() * r.pack!.options.length) });
+      if (s.run!.pending) s = reduce(s, { type: 'cancelPending' });
     } else if (r.screen === 'shop') {
       if (r.pending) s = reduce(s, { type: 'cancelPending' });
       else {
-        const it = r.shop.find((i) => !i.sold && i.price <= r.gold && (i.kind === 'ring' ? r.rings.length < r.ringSlots : i.kind !== 'service' || i.service === 'line' || i.service === 'reel'));
+        const it = r.shop.find((i) => !i.sold && i.price <= r.gold && (i.kind === 'ring' ? r.rings.length < r.ringSlots : i.kind !== 'service' || i.service === 'hand'));
         s = it ? reduce(s, { type: 'buy', id: it.id }) : reduce(s, { type: 'leaveShop' });
       }
     }
