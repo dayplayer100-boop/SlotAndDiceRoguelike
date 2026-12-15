@@ -5,10 +5,11 @@ import {
 } from '../game/data';
 import { computeScore, endlessScaling, fusableSymbols, hasNode, isBossFloor, loopOf, shardsFor, shopRerollPrice, stageName, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
-import type { GameState, Meta, PackKind, PackOption, Run, ShopItem } from '../game/types';
+import type { GameState, Meta, PackKind, PackOption, Run, ShopItem, Sym } from '../game/types';
 import { BuildInfo, MasteryInfo } from './Progression';
 import { Modal, RelicIcon, Title } from './common';
 import { RingIcon, RingRail } from './Rings';
+import { hold, ringInfo, SymIcon } from './Info';
 import { RINGS } from '../game/rings';
 import { sfx } from '../game/sfx';
 
@@ -392,12 +393,12 @@ export function Loadout({ run, dispatch }: { run: Run; dispatch?: D }) {
       <span className="font-pixel text-[8px] text-white/60">WALZEN</span>
       {run.reels.map((r) => (
         <div key={r.id} className="flex flex-wrap gap-0.5 bg-ink p-1">
-          {r.strip.map((s, i) => <Sprite key={i} name={s} size={18} />)}
+          {r.strip.map((s, i) => <SymIcon key={i} sym={s} size={18} level={run.symLevels[s]} />)}
         </div>
       ))}
       {levels.length > 0 && (
         <div className="flex flex-wrap gap-2 text-[9px]">
-          {levels.map(([s, v]) => <span key={s} className="flex items-center gap-1 text-mint"><Sprite name={s} size={14} /> ST{v}</span>)}
+          {levels.map(([s, v]) => <span key={s} className="flex items-center gap-1 text-mint"><SymIcon sym={s as Sym} size={14} level={v} /> ST{v}</span>)}
         </div>
       )}
       {run.relics.length > 0 && (
@@ -509,7 +510,7 @@ function PendingModal({ run, dispatch }: { run: Run; dispatch: D }) {
     body = run.reels.map((r, ri) => (
       <button key={r.id} className="flex flex-wrap items-center gap-0.5 bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseReel', reelId: r.id })}>
         <span className="mr-2 font-pixel text-[8px] text-white/50">#{ri + 1}</span>
-        {r.strip.map((s, i) => <Sprite key={i} name={s} size={22} />)}
+        {r.strip.map((s, i) => <SymIcon key={i} sym={s} size={22} level={run.symLevels[s]} />)}
       </button>
     ));
   } else if (p.kind === 'removeSymbol') {
@@ -519,7 +520,7 @@ function PendingModal({ run, dispatch }: { run: Run; dispatch: D }) {
       <div className="flex flex-wrap gap-2">
         {reel.strip.map((s, i) => (
           <button key={i} disabled={reel.strip.length <= 3} className="bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseSymbol', index: i })}>
-            <Sprite name={s} size={30} />
+            <SymIcon sym={s} size={30} level={run.symLevels[s]} />
           </button>
         ))}
       </div>
@@ -529,8 +530,8 @@ function PendingModal({ run, dispatch }: { run: Run; dispatch: D }) {
     body = (
       <div className="flex flex-wrap gap-2">
         {run.rings.map((r, i) => (
-          <button key={r.uid} className="flex w-28 flex-col items-center gap-1 bg-ink p-2 text-center active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseRingReplace', index: i })}>
-            <RingIcon ring={r.key} size={30} />
+          <button key={r.uid} className="flex w-28 flex-col items-center gap-1 bg-ink p-2 text-center active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseRingReplace', index: i })} {...hold(() => ringInfo(r.key, r.grow))}>
+            <RingIcon ring={r.key} size={30} grow={r.grow} />
             <span className="font-pixel text-[6px]" style={{ color: RARITY_COLOR[RINGS[r.key].rarity] }}>{RINGS[r.key].name.toUpperCase()}</span>
           </button>
         ))}
@@ -542,7 +543,7 @@ function PendingModal({ run, dispatch }: { run: Run; dispatch: D }) {
       <div className="flex flex-wrap gap-2">
         {fusableSymbols(run).map((s) => (
           <button key={s} className="flex flex-col items-center gap-1 bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'chooseSymType', sym: s })}>
-            <Sprite name={s} size={30} />
+            <SymIcon sym={s} size={30} level={run.symLevels[s]} />
             <span className="font-pixel text-[6px]">LV{run.symLevels[s] ?? 0}→{(run.symLevels[s] ?? 0) + 1}</span>
           </button>
         ))}

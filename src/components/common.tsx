@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Sprite } from '../art/Sprite';
 import { RARITY, RARITY_COLOR, RELICS } from '../game/data';
 import { fmt } from '../game/format';
+import { hold, relicInfo, showInfo } from './Info';
 
 export function Bar({ value, max, color, label, h = 14 }: { value: number; max: number; color: string; label?: ReactNode; h?: number }) {
   const pct = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
@@ -21,7 +22,8 @@ export function RelicIcon({ id, size = 22, onClick }: { id: string; size?: numbe
   const r = RELICS[id];
   return (
     <button
-      onClick={onClick}
+      onClick={onClick ?? (() => showInfo(relicInfo(id)))}
+      {...hold(() => relicInfo(id))}
       className="flex shrink-0 items-center justify-center bg-ink"
       style={{ width: size + 8, height: size + 8, boxShadow: `inset 0 0 0 2px ${RARITY_COLOR[r.rarity]}` }}
       title={`${r.name} (${RARITY[r.rarity]}): ${r.desc}`}

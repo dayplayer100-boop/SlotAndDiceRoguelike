@@ -4,11 +4,16 @@ import { RARITY, RARITY_COLOR } from '../game/data';
 import type { Action } from '../game/engine';
 import { RING_BAND, RINGS, ringSellValue } from '../game/rings';
 import type { FxEvent, Run } from '../game/types';
+import { hold, ringInfo } from './Info';
 
 export const ringTint = (key: string) => `ring:${RING_BAND[RINGS[key].rarity]}:${RINGS[key].gem}`;
 
-export function RingIcon({ ring, size = 26 }: { ring: string; size?: number }) {
-  return <Sprite name="ring" tint={ringTint(ring)} size={size} title={RINGS[ring].name} />;
+export function RingIcon({ ring, size = 26, grow = 0 }: { ring: string; size?: number; grow?: number }) {
+  return (
+    <span className="inline-flex" {...hold(() => ringInfo(ring, grow))}>
+      <Sprite name="ring" tint={ringTint(ring)} size={size} />
+    </span>
+  );
 }
 
 /** The ring rail: rings resolve left → right. Tap to reorder or sell. */
@@ -28,6 +33,7 @@ export function RingRail({ run, dispatch, fx, compact }: { run: Run; dispatch: (
             <button
               key={r?.uid ?? `empty${i}`}
               onClick={() => r && setSel(sel === i ? null : i)}
+              {...(r ? hold(() => ringInfo(r.key, r.grow)) : {})}
               className="relative flex flex-1 flex-col items-center"
               style={{ minWidth: s + 8 }}
             >
@@ -40,7 +46,7 @@ export function RingRail({ run, dispatch, fx, compact }: { run: Run; dispatch: (
                   boxShadow: `0 0 0 2px ${sel === i ? '#fee761' : r ? RARITY_COLOR[RINGS[r.key].rarity] : '#32244a'}`,
                 }}
               >
-                {r ? <RingIcon ring={r.key} size={s} /> : <Sprite name="emptySlot" size={s} />}
+                {r ? <RingIcon ring={r.key} size={s} grow={r.grow} /> : <Sprite name="emptySlot" size={s} />}
               </span>
               <span className="mt-0.5 max-w-[64px] truncate font-pixel text-[5px] text-white/65">
                 {r ? (RINGS[r.key].growing ? `×${Math.round((1 + r.grow) * 100) / 100}` : RINGS[r.key].short) : 'LEER'}

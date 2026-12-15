@@ -1,13 +1,14 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Sprite } from './art/Sprite';
-import { ARCHETYPES, RELICS } from './game/data';
+import { ARCHETYPES } from './game/data';
 import { deserialize, initialState, reduce, SAVE_KEY, serialize, stageName } from './game/engine';
 import { fmt, fmtMult } from './game/format';
 import { isMuted, setMuted, sfx } from './game/sfx';
 import { isMusicOn, musicVolume, playMusic, setAppVisible, setMusicOn, setMusicVolume, type TrackId } from './game/music';
 import type { FxEvent, GameState } from './game/types';
-import { Bar, Modal, RelicIcon } from './components/common';
+import { Bar, RelicIcon } from './components/common';
+import { closeInfo, InfoLayer } from './components/Info';
 import { CombatView } from './components/Combat';
 import { LevelUpModal, LicenseModal } from './components/Progression';
 import { SettingsModal, UpdateModal } from './components/Settings';
@@ -55,7 +56,6 @@ export default function App() {
   const [help, setHelp] = useState(false);
   const [license, setLicense] = useState(false);
   const [bag, setBag] = useState(false);
-  const [relicInfo, setRelicInfo] = useState<string | null>(null);
   const [shake, setShake] = useState<'' | 'shake' | 'shake-big'>('');
   const [flash, setFlash] = useState(0);
   const [hitKey, setHitKey] = useState(0);
@@ -116,7 +116,7 @@ export default function App() {
   // Android-Zurücktaste: oberstes Fenster schließen, sonst Lauf → Menü, im Menü App minimieren
   const backRef = useRef<() => void>(() => {});
   backRef.current = () => {
-    if (relicInfo) return setRelicInfo(null);
+    if (closeInfo()) return;
     if (showSettings) return setShowSettings(false);
     if (updPrompt && upd.kind === 'new') return setUpdPrompt(false);
     if (help) return setHelp(false);
@@ -265,7 +265,7 @@ export default function App() {
             {run.permMult > 1 && <span className="font-pixel text-[8px] text-violet">{fmtMult(run.permMult)}</span>}
             {run.blights.length > 0 && <span className="font-pixel text-[8px] text-blood">☠{run.blights.length}</span>}
             <div className="ml-auto flex max-w-[38%] gap-1.5 overflow-x-auto py-1">
-              {run.relics.map((r) => <RelicIcon key={r} id={r} size={16} onClick={() => setRelicInfo(r)} />)}
+              {run.relics.map((r) => <RelicIcon key={r} id={r} size={16} />)}
             </div>
             <button className="px-btn btn-dark px-2 py-1.5" onClick={() => { setMuted(!muted); setMutedState(!muted); }} aria-label="Ton">{muted ? '♪̸' : '♪'}</button>
             <button className="px-btn btn-dark px-2.5 py-1.5" onClick={() => setBag(true)}>TASCHE</button>
@@ -321,16 +321,7 @@ export default function App() {
       )}
       {toast && <div className="card-in fixed left-1/2 top-3 z-[60] -translate-x-1/2 bg-[#3e8948] px-4 py-2 font-pixel text-[9px] text-white" style={{ boxShadow: '0 0 0 3px #140c1c' }}>{toast}</div>}
       {bag && run && <BagModal run={run} meta={state.meta} dispatch={dispatch} onClose={() => setBag(false)} />}
-      {relicInfo && (
-        <Modal onClose={() => setRelicInfo(null)}>
-          <div className="flex flex-col items-center gap-2 text-center">
-            <Sprite name={RELICS[relicInfo].sprite} size={56} />
-            <div className="font-pixel text-[11px] text-gold">{RELICS[relicInfo].name.toUpperCase()}</div>
-            <p className="text-[11px] text-white/80">{RELICS[relicInfo].desc}</p>
-            <button className="px-btn btn-dark mt-2 w-full" onClick={() => setRelicInfo(null)}>SCHLIESSEN</button>
-          </div>
-        </Modal>
-      )}
+      <InfoLayer />
       <div className="rotate-guard fixed inset-0 z-[70] flex-col items-center justify-center gap-4 bg-night p-8 text-center">
         <Sprite name="arrows" size={56} className="blink" />
         <span className="font-pixel text-[11px] text-gold">GERÄT DREHEN</span>

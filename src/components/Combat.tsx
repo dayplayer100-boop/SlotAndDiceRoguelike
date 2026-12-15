@@ -7,6 +7,7 @@ import type { Combat as CombatT, Enemy, Intent, Meta, Run, Sym } from '../game/t
 import { SkillHud, TargetPicker } from './Progression';
 import { Bar, useAnimating } from './common';
 import { RingRail } from './Rings';
+import { hold, reelInfo, SymIcon, type Info } from './Info';
 import { sfx } from '../game/sfx';
 import type { FxEvent } from '../game/types';
 
@@ -60,6 +61,7 @@ function ReelView({ c, i, selected, slotTarget, onTap, h }: { c: CombatT; i: num
   return (
     <button
       onClick={onTap}
+      {...hold(() => reelInfo(c.strips[i], i + 1, center))}
       className="relative flex-1 overflow-hidden"
       style={{
         height: h,
@@ -77,7 +79,7 @@ function ReelView({ c, i, selected, slotTarget, onTap, h }: { c: CombatT; i: num
         <div key={stopKey} className="reel-stop flex h-full flex-col items-center justify-between py-1">
           <span className="opacity-30">{!r.forced && <Sprite name={symAt(c, i, -1)} size={small} />}</span>
           <span className={r.forced ? 'glow' : ''}>
-            <Sprite name={center} size={big} />
+            <SymIcon sym={center} size={big} />
           </span>
           <span className="opacity-30">{!r.forced && <Sprite name={symAt(c, i, 1)} size={small} />}</span>
         </div>
@@ -91,6 +93,40 @@ function ReelView({ c, i, selected, slotTarget, onTap, h }: { c: CombatT; i: num
       {r.forced && <span className="absolute left-0 top-0 bg-violet px-1 font-pixel text-[6px] text-white">ERZWUNGEN</span>}
     </button>
   );
+}
+
+const stat = (title: string, v: string | number, desc: string): Info => ({ title, sub: `Aktuell: ${v}`, desc });
+
+const INTENT_DESC: Record<Intent['type'], string> = {
+  attack: 'Greift dich an (Block fängt Schaden ab).',
+  block: 'Baut Block auf.',
+  attackBlock: 'Greift an und blockt.',
+  debuff: 'Schwächt dich (Schwäche, Nieten in Walzen oder Gift).',
+  charge: 'Lädt auf: nächster Angriff ×2.',
+  heal: 'Heilt sich.',
+  steal: 'Stiehlt Gold.',
+};
+
+function enemyInfo(e: Enemy, asc: number): Info {
+  return {
+    title: e.name,
+    sub: `${e.kind === 'boss' ? 'Boss' : e.kind === 'elite' ? 'Elite' : 'Gegner'} · ${fmt(e.hp)}/${fmt(e.maxHp)} LP`,
+    icon: <Sprite name={e.sprite} tint={e.tint} size={56} />,
+    desc: (
+      <span className="flex flex-col gap-1 text-left">
+        <span className="text-white/50">Absichten im Wechsel (▶ = als Nächstes):</span>
+        {e.intents.map((it, k) => {
+          const v = intentView(it, e, asc);
+          return (
+            <span key={k} className="flex items-center gap-1.5" style={{ opacity: k === e.intentIdx ? 1 : 0.6 }}>
+              {k === e.intentIdx ? '▶' : '·'} <Sprite name={v.sprite} size={14} /> <b style={{ color: v.color }}>{v.label} {v.text}</b> – {INTENT_DESC[it.type]}
+            </span>
+          );
+        })}
+        {(e.chill ?? 0) > 0 && <span>Frost {e.chill}: macht −{Math.min(60, (e.chill ?? 0) * 10)}% Schaden.</span>}
+      </span>
+    ),
+  };
 }
 
 function Chip({ sprite, text, color }: { sprite: string; text: string; color: string }) {
@@ -155,9 +191,9 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
         </div>
         <SkillHud run={run} meta={meta} dispatch={dispatch} />
         <div className="grid grid-cols-3 gap-1 font-pixel text-[7px]">
-          <span className="bg-ink px-1 py-1 text-center text-blood" title="Schärfe: je 2 = +1 Hageltreffer">SCHÄRFE {c.edge}</span>
-          <span className="bg-ink px-1 py-1 text-center text-[#f77622]" title="Kraft: fester Schaden pro Dolchtreffer">KRAFT {c.power}</span>
-          <span className="bg-ink px-1 py-1 text-center text-violet" title="Schadensmultiplikator diesen Zug">{fmtMult(pm)}</span>
+          <span className="bg-ink px-1 py-1 text-center text-blood" {...hold(() => stat('Schärfe', c.edge, 'Je 2 Schärfe = +1 Treffer beim Dolchhagel (2+ Dolche in Reihe). Wird danach verbraucht. Quellen: Dolche, Augen, Relikte, Skills.'))}>SCHÄRFE {c.edge}</span>
+          <span className="bg-ink px-1 py-1 text-center text-[#f77622]" {...hold(() => stat('Kraft', c.power, 'Fester Bonusschaden auf jeden Dolchtreffer, gilt für den ganzen Kampf. Quellen: Sterne, Lizenz, Relikte.'))}>KRAFT {c.power}</span>
+          <span className="bg-ink px-1 py-1 text-center text-violet" {...hold(() => stat('Multiplikator', fmtMult(pm), 'Gesamter Schadens-MULTI dieses Zugs: Zug-MULTI × Dauer-MULTI × Relikte × Schwäche. Ringe kommen danach.'))}>{fmtMult(pm)}</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden text-[9px] leading-tight">
           {c.log.slice(0, 4).map((l, k) => (
@@ -245,13 +281,13 @@ export function CombatView({ run, meta, dispatch, hitKey, ringFx }: { run: Run; 
             <span className={`px-1 py-0.5 font-pixel text-[6px] ${e.kind === 'boss' ? 'bg-blood text-white' : 'bg-gold text-ink'}`}>{e.kind.toUpperCase()}</span>
           )}
         </div>
-        <div className="relative flex items-center justify-center px-3 py-1.5 font-pixel text-[9px] text-white text-outline" style={{ background: intent.color, boxShadow: '0 0 0 3px #140c1c' }}>
+        <div className="relative flex items-center justify-center px-3 py-1.5 font-pixel text-[9px] text-white text-outline" style={{ background: intent.color, boxShadow: '0 0 0 3px #140c1c' }} {...hold(() => enemyInfo(e, run.ascension))}>
           <span className={`flex items-center gap-1.5 ${e.charged ? 'blink' : ''}`}>
             <Sprite name={intent.sprite} size={16} /> {intent.text}
           </span>
           <span className="absolute -bottom-2 left-1/2 h-0 w-0 -translate-x-1/2 border-x-[6px] border-t-[6px] border-x-transparent" style={{ borderTopColor: intent.color }} />
         </div>
-        <div className={`flex flex-1 items-center justify-center ${enemyHit ? 'hit' : ''}`} data-fx="enemy">
+        <div className={`flex flex-1 items-center justify-center ${enemyHit ? 'hit' : ''}`} data-fx="enemy" {...hold(() => enemyInfo(e, run.ascension))}>
           <span className="bob">
             <Sprite name={e.sprite} tint={e.tint} size={Math.min(132, Math.round(reelH * 0.85))} />
           </span>

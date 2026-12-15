@@ -7,6 +7,7 @@ import {
 import { RINGS } from '../game/rings';
 import type { ArchetypeId, Meta, Run } from '../game/types';
 import { Modal, Title } from './common';
+import { hold, symInfo } from './Info';
 
 type D = (a: Action) => void;
 
@@ -25,8 +26,9 @@ export function SkillHud({ run, meta, dispatch }: { run: Run; meta: Meta; dispat
         <div className="h-full bg-cyan" style={{ width: `${Math.min(100, (run.xp / run.xpToNext) * 100)}%` }} />
       </div>
       <div className="flex items-center gap-1.5">
+        <span className="shrink-0" {...hold(() => ({ title: sk.name, sub: `Skill · Abklingzeit ${skillCooldown(meta, run)} Züge${cost ? ` · Kosten ${cost}` : ''}`, desc: sk.desc }))}>
         <button
-          className="relative flex h-11 w-11 shrink-0 flex-col items-center justify-center bg-[#3e8948] font-pixel text-[6px] leading-tight text-white disabled:opacity-40"
+          className="relative flex h-11 w-11 shrink-0 flex-col items-center justify-center bg-[#3e8948] font-pixel text-[6px] leading-tight text-white disabled:pointer-events-none disabled:opacity-40"
           style={{ boxShadow: '0 0 0 3px #140c1c, inset 0 -4px 0 rgba(0,0,0,.35)' }}
           disabled={!canSkill}
           onClick={() => dispatch({ type: 'useSkill' })}
@@ -36,8 +38,10 @@ export function SkillHud({ run, meta, dispatch }: { run: Run; meta: Meta; dispat
           <span className="text-[9px]">{c.skillCd > 0 ? c.skillCd : '★'}</span>
           {cost && <span className="text-gold">{cost}</span>}
         </button>
+        </span>
+        <span className="shrink-0" {...hold(() => ({ title: ult.name, sub: `Ultimative · ${Math.floor(pct)}% geladen`, desc: <>{ult.desc}<br /><span className="text-white/45">Lädt: +25 Kritischer Ausbruch, +20 Kill, +15 Auslösung. 1× pro Zug.</span></> }))}>
         <button
-          className={`relative flex h-11 w-11 shrink-0 flex-col items-center justify-center overflow-hidden bg-ink font-pixel text-[6px] text-white disabled:opacity-60 ${canUlt ? 'glow' : ''}`}
+          className={`relative flex h-11 w-11 shrink-0 flex-col items-center justify-center overflow-hidden bg-ink font-pixel text-[6px] text-white disabled:pointer-events-none disabled:opacity-60 ${canUlt ? 'glow' : ''}`}
           style={{ boxShadow: '0 0 0 3px #140c1c' }}
           disabled={!canUlt}
           onClick={() => dispatch({ type: 'useUlt' })}
@@ -47,6 +51,7 @@ export function SkillHud({ run, meta, dispatch }: { run: Run; meta: Meta; dispat
           <span className="relative">ULT</span>
           <span className="relative text-[9px]">{Math.floor(pct)}%</span>
         </button>
+        </span>
         <div className="min-w-0 flex-1 text-[8px] leading-tight text-white/70">
           <div className="truncate font-pixel text-[6px] text-cyan">ST {run.lv} · {sk.name.toUpperCase()}</div>
           <div className="line-clamp-2">{c.ultCharge >= ULT_MAX ? `ULT: ${ult.desc}` : sk.desc}</div>
@@ -73,7 +78,7 @@ export function TargetPicker({ run, dispatch }: { run: Run; dispatch: D }) {
       </Title>
       <div className="flex flex-wrap gap-2">
         {options.map(({ s, i }) => (
-          <button key={s} className="flex w-20 flex-col items-center gap-1 bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'targetSkill', index: i })}>
+          <button key={s} className="flex w-20 flex-col items-center gap-1 bg-ink p-2 active:translate-y-0.5" onClick={() => dispatch({ type: 'targetSkill', index: i })} {...hold(() => symInfo(s))}>
             <Sprite name={s} size={36} />
             <span className="font-pixel text-[6px] text-white">{SYMBOLS[s].name.toUpperCase()}</span>
           </button>
@@ -197,7 +202,7 @@ export function BuildInfo({ run, meta }: { run: Run; meta: Meta }) {
       <div className="flex flex-wrap gap-1.5">
         {talents.length === 0 && <span className="text-[10px] text-white/45">Noch keine Talente – steige durch Kämpfe auf.</span>}
         {talents.map(([id, r]) => (
-          <span key={id} className="bg-ink px-1.5 py-1 text-[9px]" title={TALENTS[id]?.desc}>
+          <span key={id} className="bg-ink px-1.5 py-1 text-[9px]" {...hold(() => ({ title: TALENTS[id]?.name ?? id, sub: `Talent · Rang ${r}/${TALENTS[id]?.maxRank}`, desc: TALENTS[id]?.desc ?? '' }))}>
             <span className="font-pixel text-[7px] text-gold">{TALENTS[id]?.name.toUpperCase()}</span> {r}/{TALENTS[id]?.maxRank}
           </span>
         ))}
