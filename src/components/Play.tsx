@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { Glyph } from '../art/icons';
-import { SYMBOLS } from '../game/data';
+import { LINE_ORDER, LINES, SYMBOLS } from '../game/data';
 import { actOf, FINAL_LEVEL, LEVEL_NAMES, posInAct, type Action } from '../game/engine';
 import { fmt, fmtMult } from '../game/format';
 import { sfx } from '../game/sfx';
 import type { Run, ScoreStep } from '../game/types';
-import { Bar, Gold, RingChip, Title, useCountUp } from './common';
+import { Bar, Gold, LineIcon, RingChip, Title, useCountUp } from './common';
 import { hold, reelInfo } from './Info';
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
@@ -157,7 +157,7 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
   const steps: ScoreStep[] = last?.steps ?? [];
   useEffect(() => {
     if (!animating || !last) return;
-    const ms = steps.length > 10 ? 250 : steps.length > 6 ? 320 : 400;
+    const ms = Math.round(Math.max(120, Math.min(400, 3200 / Math.max(1, steps.length))));
     const t0 = 280;
     const end = t0 + steps.length * ms + 1150;
     fx.holdUntil = Date.now() + end - 300;
@@ -168,6 +168,7 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
       setK(j);
       if (s.kind === 'ring') sfx.ring(rings++);
       else if (s.kind === 'info') sfx.coin();
+      else if (s.kind === 'line') sfx.total(false);
       else sfx.step(j);
     }, t0 + j * ms)));
     timers.push(setTimeout(() => {
@@ -187,7 +188,9 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
   const totalPhase = animating && k >= steps.length;
   const showP = animating ? (cur ? cur.p : totalPhase ? last!.points : 0) : (last?.points ?? 0);
   const showM = animating ? (cur ? cur.m : totalPhase ? last!.mult : 1) : (last?.mult ?? 1);
-  const showT = animating ? (totalPhase ? last!.total : null) : (last?.total ?? null);
+  const doneSum = animating && last ? steps.slice(0, Math.max(0, k + 1)).reduce((a, st) => a + (st.kind === 'line' ? st.total : 0), 0) : 0;
+  const showT = animating ? (totalPhase ? last!.total : doneSum > 0 ? doneSum : null) : (last?.total ?? null);
+  const curLine = cur && cur.ln !== undefined ? last?.lines?.[cur.ln] : undefined;
   const scoreTarget = animating && !totalPhase && last ? p.score - last.total : p.score;
   const score = useCountUp(scoreTarget, 650);
   const pVal = useCountUp(showP, 220);
@@ -237,6 +240,10 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
               )}
             </div>
           )}
+          <div className="flex flex-wrap items-center gap-1" {...hold(() => ({ title: 'Gewinnlinien', sub: `${run.lines.length} von ${LINE_ORDER.length}`, desc: <>{run.lines.map((l) => LINES[l].name).join(' · ')}<br /><span className="text-gb2">Jede Linie wird einzeln gewertet (mit allen Ringen), die Ergebnisse werden addiert. Mehr Linien und Walzen gibt es im Laden.</span></> }))}>
+            <span className="text-[10px] font-bold uppercase text-gb2">Linien</span>
+            {run.lines.map((l) => <LineIcon key={l} rows={LINES[l].rows(n)} />)}
+          </div>
           <div className="mt-auto flex items-baseline justify-between">
             <span className="text-[10px] font-bold uppercase text-gb2">Ziel</span>
             <span className="num text-[15px] text-gb3">{fmt(p.target)}</span>
@@ -264,7 +271,8 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
                 const spinningReel = p.spinning && p.stops[i] === null;
                 const hit = lineReels.has(i);
                 const inChain = chainRange && i >= chainRange[0] && i <= chainRange[1];
-                const sym = last?.line[i];
+                const sym = curLine?.line[i];
+                const row = curLine?.rows[i] ?? 1;
                 return (
                   <div key={i} className="relative">
                     <div
@@ -281,8 +289,11 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
                         ))}
                       </div>
                       <div className="payline" />
+                      {curLine && !hit && (
+                        <div className="pointer-events-none absolute inset-x-[5%] z-[4] rounded-xl border-2 border-gb0/70 bg-gbx/25" style={{ top: `calc(var(--cell) * ${row})`, height: 'var(--cell)' }} />
+                      )}
                       {hit && sym && (
-                        <div key={k} className="absolute inset-x-0 z-[4] flex items-center justify-center" style={{ top: 'var(--cell)', height: 'var(--cell)' }}>
+                        <div key={k} className="absolute inset-x-0 z-[4] flex items-center justify-center" style={{ top: `calc(var(--cell) * ${row})`, height: 'var(--cell)' }}>
                           <div className="cell-hit lcd flex h-[92%] w-[86%] items-center justify-center rounded-xl" style={{ boxShadow: '0 0 0 2.5px #0f380f, 0 0 16px rgba(217,240,138,.9)' }}>
                             <Glyph name={sym} size="80%" />
                           </div>
@@ -303,6 +314,16 @@ export function PlayView({ run, dispatch, onMenu }: { run: Run; dispatch: Dispat
             {cur?.kind === 'chain' && (
               <div key={`c${k}`} className="float-up z-10 rounded-lg bg-gbx px-2.5 py-1 text-[13px] font-black text-gb0" style={{ left: `${((cur.from + cur.to + 1) / 2 / n) * 100}%`, top: '38%' }}>
                 {cur.text}
+              </div>
+            )}
+            {curLine && run.lines.length > 1 && (
+              <div className="absolute -top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-gb0 px-2.5 py-0.5 text-[10px] font-extrabold text-gbx shadow-[0_0_10px_rgba(217,240,138,.5)]">
+                <LineIcon rows={curLine.rows} />{LINES[curLine.id].name}
+              </div>
+            )}
+            {cur?.kind === 'line' && (
+              <div key={`l${k}`} className="pop absolute inset-x-0 top-[38%] z-20 text-center">
+                <span className="rounded-xl bg-gb0 px-3 py-1 text-[17px] font-black text-gbx shadow-[0_0_20px_rgba(217,240,138,.6)]">= {fmt(cur.total)}</span>
               </div>
             )}
             {cur?.kind === 'info' && (

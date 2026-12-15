@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MACHINE_ORDER, MACHINES, RELICS, SYMBOLS } from '../src/game/data';
+import { LINES, MACHINE_ORDER, MACHINES, RELICS, START_REELS, SYMBOLS } from '../src/game/data';
 import {
-  deserialize, FINAL_LEVEL, initialState, reduce, serialize, targetFor, type Action,
+  cellIndex, deserialize, FINAL_LEVEL, initialState, reduce, serialize, targetFor, type Action,
 } from '../src/game/engine';
 import { applyRings, RINGS } from '../src/game/rings';
 import { findChains, scoreLine } from '../src/game/score';
@@ -127,6 +127,46 @@ describe('Spielablauf', () => {
     expect(s.run!.screen).toBe('shop');
   });
 
+  it('alle Automaten starten mit 3 Walzen und 1 Linie', () => {
+    for (const m of MACHINE_ORDER) {
+      const r = started(1, m).run!;
+      expect(r.reels).toHaveLength(START_REELS);
+      expect(r.lines).toEqual(['mid']);
+    }
+    expect(LINES.down.rows(3)).toEqual([0, 1, 2]);
+    expect(LINES.up.rows(5)).toEqual([2, 1, 1, 0, 0]);
+    expect(LINES.vee.rows(5)).toEqual([0, 1, 2, 1, 0]);
+    expect(LINES.roof.rows(3)).toEqual([2, 0, 2]);
+  });
+
+  it('mehrere Linien werden einzeln gewertet und addiert', () => {
+    let s = started();
+    s.run!.lines = ['mid', 'top', 'down'];
+    s = play(s, { type: 'spin' }, { type: 'stopReel', reel: 0, pos: 1 }, { type: 'stopReel', reel: 1, pos: 1 }, { type: 'stopReel', reel: 2, pos: 1 });
+    const last = s.run!.play!.last!;
+    expect(last.lines.map((l) => l.id)).toEqual(['mid', 'top', 'down']);
+    const strips = s.run!.play!.strips;
+    expect(last.lines[1].line).toEqual(strips.map((st) => st[cellIndex(st, 1, 0)])); // obere Reihe = Feld +1
+    expect(last.total).toBe(last.lines.reduce((a, l) => a + l.total, 0));
+    expect(last.steps.filter((st) => st.kind === 'line')).toHaveLength(last.lines.filter((l) => l.total > 0).length);
+  });
+
+  it('Laden: Gewinnlinie und Walze kaufen', () => {
+    let s = started();
+    s.run!.screen = 'cleared';
+    s.run!.payout = { base: 0, spins: 0, interest: 0, total: 0 };
+    s = reduce(s, { type: 'collect' });
+    s.run!.gold = 100;
+    const line = s.run!.shop.find((i) => i.kind === 'service' && i.service === 'line')!;
+    const reel = s.run!.shop.find((i) => i.kind === 'service' && i.service === 'reel')!;
+    s = play(s, { type: 'buy', id: line.id }, { type: 'buy', id: reel.id });
+    expect(s.run!.lines).toEqual(['mid', 'top']);
+    expect(s.run!.reels).toHaveLength(4);
+    expect(s.run!.gold).toBe(100 - line.price - reel.price);
+    s = reduce(s, { type: 'leaveShop' });
+    expect(s.run!.play!.strips).toHaveLength(4);
+  });
+
   it('Magnet rastet auf das linke Symbol ein', () => {
     let s = started();
     s.run!.relics.push('magnet');
@@ -141,6 +181,13 @@ describe('Spielablauf', () => {
     expect(d.run).toBeNull();
     const s = started();
     expect(deserialize(serialize(s))!.run!.play!.target).toBe(s.run!.play!.target);
+    // Build 11 (v6): Lauf bleibt, bekommt die Mittellinie
+    const v6 = JSON.parse(serialize(s));
+    v6.version = 6;
+    delete v6.run.lines;
+    const m = deserialize(JSON.stringify(v6))!;
+    expect(m.run!.lines).toEqual(['mid']);
+    expect(m.run!.level).toBe(1);
   });
 });
 
@@ -181,7 +228,7 @@ export function bot(s: GameState, rnd: () => number, skill = 1) {
     } else if (r.screen === 'shop') {
       if (r.pending) s = reduce(s, { type: 'cancelPending' });
       else {
-        const it = r.shop.find((i) => !i.sold && i.price <= r.gold && (i.kind === 'ring' ? r.rings.length < r.ringSlots : i.kind !== 'service'));
+        const it = r.shop.find((i) => !i.sold && i.price <= r.gold && (i.kind === 'ring' ? r.rings.length < r.ringSlots : i.kind !== 'service' || i.service === 'line' || i.service === 'reel'));
         s = it ? reduce(s, { type: 'buy', id: it.id }) : reduce(s, { type: 'leaveShop' });
       }
     }

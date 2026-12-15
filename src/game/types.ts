@@ -20,10 +20,22 @@ export type ScoreStep = (
   | { kind: 'chain'; from: number; to: number; text: string; mult: number }
   | { kind: 'ring'; index: number; text: string }
   | { kind: 'info'; text: string }
-) & { p: number; m: number }; // Punkte und Multi nach diesem Schritt
+  | { kind: 'line'; total: number }
+) & { p: number; m: number; ln?: number }; // Punkte/Multi nach diesem Schritt; ln = Index in SpinResult.lines
+
+/** Wertung einer Gewinnlinie. */
+export interface LineResult {
+  id: string;
+  rows: number[]; // Reihe je Walze: 0 oben, 1 Mitte, 2 unten
+  line: Sym[];
+  points: number;
+  mult: number;
+  total: number;
+}
 
 export interface SpinResult {
-  line: Sym[];
+  line: Sym[]; // Mittellinie
+  lines: LineResult[];
   points: number;
   mult: number;
   total: number;
@@ -57,8 +69,8 @@ export interface Play {
   rule: BossRule | null;
   last: SpinResult | null;
   jackpots: number;
-  /** Walzen, deren explodierte Bombe beim nächsten Dreh verschwindet. */
-  boom: number[];
+  /** Explodierte Bomben [Walze, Feld], die beim nächsten Dreh verschwinden. */
+  boom: [number, number][];
 }
 
 export type PackKind = 'symbol' | 'ring' | 'relic';
@@ -78,7 +90,7 @@ export type ShopItem =
   | { id: string; kind: 'ring'; ring: string; price: number; sold: boolean }
   | { id: string; kind: 'relic'; relic: string; price: number; sold: boolean }
   | { id: string; kind: 'pack'; pack: PackKind; price: number; sold: boolean }
-  | { id: string; kind: 'service'; service: 'remove' | 'upgrade' | 'slot'; price: number; sold: boolean };
+  | { id: string; kind: 'service'; service: 'remove' | 'upgrade' | 'slot' | 'line' | 'reel'; price: number; sold: boolean };
 
 export type RunScreen = 'play' | 'cleared' | 'shop' | 'pack' | 'gameover' | 'victory';
 
@@ -112,6 +124,7 @@ export interface Run {
   reels: Reel[];
   rings: RingInst[];
   ringSlots: number;
+  lines: string[]; // aktive Gewinnlinien (LINES)
   relics: string[];
   symLevels: Partial<Record<Sym, number>>;
   permMult: number;

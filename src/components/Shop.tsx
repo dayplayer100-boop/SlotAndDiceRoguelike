@@ -1,10 +1,10 @@
 import { useState, type Dispatch, type ReactNode } from 'react';
 import { Glyph, RingGlyph } from '../art/icons';
-import { RARITY, RELICS, SYMBOLS } from '../game/data';
+import { LINE_ORDER, LINES, RARITY, RELICS, SYMBOLS } from '../game/data';
 import { rerollPrice, sellValue, type Action } from '../game/engine';
 import { RINGS } from '../game/rings';
 import type { PackKind, PackOption, Reel, Run, ShopItem, Sym } from '../game/types';
-import { Gold, Modal, Rarity, RelicIcon, SymTile, Title } from './common';
+import { Gold, LineIcon, Modal, Rarity, RelicIcon, SymTile, Title } from './common';
 import { hold, relicInfo, ringInfo, symInfo, type Info } from './Info';
 import { levelTitle, RingRail } from './Play';
 
@@ -18,9 +18,11 @@ const SERVICES = {
   remove: { name: 'Feld entfernen', desc: 'Entferne ein Feld von einer Walze – z. B. eine Niete.', icon: 'blank' },
   upgrade: { name: 'Symbol schleifen', desc: 'Ein Symboltyp gibt dauerhaft +50% Punkte.', icon: 'gem' },
   slot: { name: 'Ringplatz', desc: '+1 Platz für Ringe.', icon: 'box' },
+  line: { name: 'Gewinnlinie', desc: 'Eine weitere Linie wird gewertet – mit allen Ringen. Ergebnisse werden addiert.', icon: 'reel' },
+  reel: { name: 'Walze +1', desc: 'Eine weitere Walze (max. 5) – Kopie einer deiner Walzen. Längere Ketten möglich.', icon: 'reel' },
 } as const;
 
-function itemView(it: ShopItem): { name: string; desc: string; rarity?: number; icon: ReactNode; info: () => Info } {
+function itemView(it: ShopItem, run: Run): { name: string; desc: string; rarity?: number; icon: ReactNode; info: () => Info } {
   switch (it.kind) {
     case 'ring': {
       const g = RINGS[it.ring];
@@ -34,7 +36,14 @@ function itemView(it: ShopItem): { name: string; desc: string; rarity?: number; 
       return { name: PACKS[it.pack].name, desc: PACKS[it.pack].desc, icon: <PackArt kind={it.pack} />, info: () => ({ title: PACKS[it.pack].name, sub: 'Booster-Pack', desc: PACKS[it.pack].desc }) };
     default: {
       const sv = SERVICES[it.service];
-      return { name: sv.name, desc: sv.desc, icon: <span className="inv"><Glyph name={sv.icon} size={30} /></span>, info: () => ({ title: sv.name, sub: 'Dienst', desc: sv.desc }) };
+      if (it.service === 'line') {
+        const next = LINE_ORDER.find((l) => !run.lines.includes(l));
+        const ld = next ? LINES[next] : null;
+        const name = ld ? `Linie: ${ld.name}` : sv.name;
+        const desc = `${ld?.desc ?? ''} ${sv.desc}`;
+        return { name, desc, icon: ld ? <LineIcon rows={ld.rows(run.reels.length)} cell={6} /> : null, info: () => ({ title: name, sub: 'Dienst', desc }) };
+      }
+      return { name: sv.name, desc: sv.desc, icon: <span className="inv"><Glyph name={sv.icon} size={26} /></span>, info: () => ({ title: sv.name, sub: 'Dienst', desc: sv.desc }) };
     }
   }
 }
@@ -69,20 +78,20 @@ export function ShopView({ run, dispatch }: { run: Run; dispatch: Dispatch<Actio
         <div className="grid min-w-0 flex-1 grid-cols-5 gap-2">
           {goods.map((it, i) => <ItemCard key={it.id} it={it} run={run} delay={i * 60} dispatch={dispatch} />)}
         </div>
-        <div className="flex w-[150px] shrink-0 flex-col gap-2">
+        <div className="flex w-[160px] shrink-0 flex-col gap-1.5">
           {services.map((it) => {
-            const v = itemView(it);
+            const v = itemView(it, run);
             return (
               <button
                 key={it.id}
-                className="panel flex flex-1 items-center gap-2 px-2 text-left disabled:opacity-40"
+                className="panel flex min-h-0 flex-1 items-center gap-2 px-2 text-left disabled:opacity-40"
                 disabled={it.sold || run.gold < it.price}
                 onClick={() => dispatch({ type: 'buy', id: it.id })}
                 {...hold(v.info)}
               >
                 {v.icon}
                 <span className="flex min-w-0 flex-col">
-                  <b className="text-[11px] leading-tight text-gbx">{v.name}</b>
+                  <b className="truncate text-[11px] leading-tight text-gbx">{v.name}</b>
                   <span className="num text-[11px] text-gb3">{it.sold ? 'erledigt' : `${it.price} G`}</span>
                 </span>
               </button>
@@ -108,7 +117,7 @@ export function ShopView({ run, dispatch }: { run: Run; dispatch: Dispatch<Actio
 }
 
 function ItemCard({ it, run, delay, dispatch }: { it: ShopItem; run: Run; delay: number; dispatch: Dispatch<Action> }) {
-  const v = itemView(it);
+  const v = itemView(it, run);
   const label = it.kind === 'ring' ? 'Ring' : it.kind === 'relic' ? 'Relikt' : 'Pack';
   return (
     <div className={`panel card-in flex min-h-0 flex-col items-center gap-1 p-2 text-center ${it.sold ? 'opacity-35' : ''}`} style={{ animationDelay: `${delay}ms` }} {...hold(v.info)}>
@@ -255,6 +264,12 @@ export function BagModal({ run, onClose }: { run: Run; onClose: () => void }) {
       </div>
       <div className="flex flex-col gap-1.5">
         {run.reels.map((r, i) => <ReelRow key={r.id} reel={r} n={i + 1} levels={run.symLevels} />)}
+      </div>
+      <div className="mt-3 text-[10px] font-bold uppercase text-gb2">Gewinnlinien ({run.lines.length}/{LINE_ORDER.length})</div>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {run.lines.map((l) => (
+          <span key={l} className="flex items-center gap-1.5 rounded-xl bg-gb0/60 px-2 py-1 text-[11px] font-bold text-gbx"><LineIcon rows={LINES[l].rows(run.reels.length)} cell={5} />{LINES[l].name}</span>
+        ))}
       </div>
       <div className="mt-3 text-[10px] font-bold uppercase text-gb2">Ringe (wirken links → rechts · im Laden antippen zum Verschieben)</div>
       <div className="mt-1 flex flex-wrap gap-1.5">

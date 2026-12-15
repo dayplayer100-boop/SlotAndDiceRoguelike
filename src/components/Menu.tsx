@@ -156,6 +156,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['Drehen', '„Dreh“ startet alle Walzen. Tippe eine Walze an, um sie anzuhalten – oder „Stopp“ für die nächste von links. Gutes Timing zählt.'],
     ['Wertung', 'Die mittlere Linie zählt. Jedes Symbol bringt Punkte. Gleiche Nachbarn bilden Ketten: jedes Symbol zählt mehrfach, dazu Multi. Regenbogen passt zu allem, Nieten trennen.'],
     ['Punkte × Multi', 'Am Ende wird Punkte × Multi zu deinem Ergebnis addiert. Ringe verändern beides – von links nach rechts, die Reihenfolge zählt.'],
+    ['Ausbauen', 'Du startest mit 3 Walzen und 1 Gewinnlinie (Mitte). Im Laden kaufst du weitere Walzen (bis 5) und Linien: oben, unten, Diagonalen, V und Dach. Jede Linie wird einzeln gewertet und addiert.'],
     ['Akte', 'Ein Akt hat 3 Ebenen: Kleine, Große und Boss-Ebene mit Sonderregel. Nach Akt 8 hast du gewonnen.'],
     ['Laden', 'Ringe, Relikte, Booster-Packs (neue Symbole für deine Walzen) und Dienste. Gold über 5 bringt Zinsen.'],
     ['Splitter', 'Nach jedem Lauf. Damit schaltest du neue Automaten frei.'],

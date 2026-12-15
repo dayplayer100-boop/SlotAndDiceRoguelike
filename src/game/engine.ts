@@ -1,11 +1,11 @@
-import { ACTS_TO_WIN, BASE_SPINS, BOSS_RULES, LEVELS_PER_ACT, MACHINES, MAX_REELS, MAX_RING_SLOTS, RELICS, SYMBOL_POOL } from './data';
+import { ACTS_TO_WIN, BASE_SPINS, BOSS_RULES, LEVELS_PER_ACT, LINE_ORDER, LINES, MACHINES, MAX_REELS, MAX_RING_SLOTS, RELICS, SYMBOL_POOL } from './data';
 import { applyRings, RING_PRICE, RINGS } from './rings';
 import { scoreLine } from './score';
 import type {
-  FxEvent, GameState, MachineId, Meta, PackKind, PackOption, Play, Run, ShopItem, SpinResult, Sym,
+  FxEvent, GameState, LineResult, MachineId, Meta, PackKind, PackOption, Play, Run, ScoreStep, ShopItem, SpinResult, Sym,
 } from './types';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const SAVE_KEY = 'reelrogue.save.v1';
 
 // ================================================================ Kurven
@@ -221,7 +221,7 @@ function startRun(x: Ctx, id: MachineId, ascension: number) {
   if (!s.meta.unlocked.includes(id) || ascension < 0 || ascension > s.meta.maxAscension) invalid();
   const def = MACHINES[id];
   s.run = {
-    machine: id, ascension, level: 1, gold: 4, reels: [], rings: [], ringSlots: 5, relics: [...def.relics], symLevels: {}, permMult: 1,
+    machine: id, ascension, level: 1, gold: 4, reels: [], rings: [], ringSlots: 5, lines: ['mid'], relics: [...def.relics], symLevels: {}, permMult: 1,
     endless: false, screen: 'play', play: null, payout: null, shop: [], rerolls: 0, pack: null, pending: null,
     stats: { bestSpin: 0, bestMult: 0, spins: 0, jackpots: 0, goldEarned: 0, packsOpened: 0 }, summary: null, idSeq: 0,
   };
@@ -271,10 +271,9 @@ function spin(x: Ctx) {
   const p = run.play;
   if (run.screen !== 'play' || !p || p.spinning || p.spinsLeft <= 0) invalid();
   // explodierte Bomben verschwinden erst jetzt, damit die Wertung sie noch zeigt
-  for (const i of p.boom ?? []) {
+  for (const [i, k] of [...(p.boom ?? [])].sort((a, b) => b[1] - a[1])) {
     const st = p.strips[i];
-    const k = p.stops[i];
-    if (st && k !== null && st[k] === 'bomb' && st.length > 3) st.splice(k, 1);
+    if (st && st[k] === 'bomb' && st.length > 3) st.splice(k, 1);
   }
   p.boom = [];
   p.spinning = true;
@@ -305,42 +304,71 @@ function stopReel(x: Ctx, reel: number, pos: number) {
   if (p.stops.every((v) => v !== null)) resolveSpin(x);
 }
 
+const wrap = (a: number, n: number) => ((a % n) + n) % n;
+
+/** Symbol in Reihe r (0 oben, 1 Mitte, 2 unten) einer gestoppten Walze. */
+export function cellIndex(strip: Sym[], stop: number, row: number) {
+  return wrap(stop + 1 - row, strip.length);
+}
+
 function resolveSpin(x: Ctx) {
   const run = x.run;
   const p = run.play!;
   p.spinning = false;
-  const line = p.stops.map((pos, i) => p.strips[i][pos!]);
-  const ls = scoreLine(line, { relics: run.relics, symLevels: run.symLevels, ban: p.rule?.id === 'ban' ? p.rule.sym : undefined, halfChain: p.rule?.id === 'halfChain', permMult: run.permMult });
-  const rr = applyRings(run.rings, {
-    line: ls.line,
-    chains: ls.chains,
-    firstSpin: p.spinsUsed === 1,
-    lastSpin: p.spinsLeft === 0 && ls.extraSpins === 0,
-    gold: run.gold,
-    ringSlots: run.ringSlots,
-    rand: x.rnd(),
-    mythics: run.rings.filter((r) => RINGS[r.key]?.rarity === 3).length,
-  }, ls.points, ls.mult, p.rule?.id === 'ringLock' ? 0 : -1);
-  const total = safeRound(rr.points * rr.mult);
-  const steps = [...ls.steps, ...rr.triggers.map((t) => ({ kind: 'ring' as const, index: t.index, text: t.text, p: t.p, m: t.m }))];
+  const n = p.strips.length;
+  const rand = x.rnd();
+  const mythics = run.rings.filter((r) => RINGS[r.key]?.rarity === 3).length;
+  const lines: LineResult[] = [];
+  const steps: ScoreStep[] = [];
+  let total = 0;
+  let gold = 0;
+  let hearts = 0;
+  let jackpot = false;
+  const boom = new Map<string, [number, number]>();
+  for (const id of run.lines) {
+    const rows = LINES[id].rows(n);
+    const raw = rows.map((r, i) => p.strips[i][cellIndex(p.strips[i], p.stops[i]!, r)]);
+    const ls = scoreLine(raw, { relics: run.relics, symLevels: run.symLevels, ban: p.rule?.id === 'ban' ? p.rule.sym : undefined, halfChain: p.rule?.id === 'halfChain', permMult: run.permMult });
+    const rr = applyRings(run.rings, {
+      line: ls.line, chains: ls.chains, firstSpin: p.spinsUsed === 1, lastSpin: p.spinsLeft === 0 && ls.extraSpins === 0,
+      gold: run.gold, ringSlots: run.ringSlots, rand, mythics,
+    }, ls.points, ls.mult, p.rule?.id === 'ringLock' ? 0 : -1);
+    const t = safeRound(rr.points * rr.mult);
+    const ln = lines.length;
+    lines.push({ id, rows, line: ls.line, points: Math.round(rr.points), mult: Math.round(rr.mult * 100) / 100, total: t });
+    if (ls.steps.length || t > 0) {
+      steps.push(...ls.steps.map((st) => ({ ...st, ln })), ...rr.triggers.map((tr) => ({ kind: 'ring' as const, index: tr.index, text: tr.text, p: tr.p, m: tr.m, ln })));
+      steps.push({ kind: 'line', total: t, p: Math.round(rr.points), m: Math.round(rr.mult * 100) / 100, ln });
+    }
+    total = safeRound(total + t);
+    gold += ls.gold + rr.gold;
+    hearts += ls.extraSpins;
+    jackpot ||= ls.jackpot;
+    for (const i of ls.bombs) {
+      const k = cellIndex(p.strips[i], p.stops[i]!, rows[i]);
+      boom.set(`${i}:${k}`, [i, k]);
+    }
+  }
+  const best = lines.reduce((a, b) => (b.total > a.total ? b : a), lines[0]);
+  const extraSpins = Math.min(1, hearts);
   const res: SpinResult = {
-    line: ls.line, points: Math.round(rr.points), mult: Math.round(rr.mult * 100) / 100, total, steps, gold: ls.gold + rr.gold,
-    extraSpins: ls.extraSpins, jackpot: ls.jackpot, basePoints: ls.points, baseMult: ls.mult,
+    line: p.stops.map((pos, i) => p.strips[i][pos!]), lines, points: best.points, mult: best.mult, total, steps, gold,
+    extraSpins, jackpot, basePoints: best.points, baseMult: best.mult,
   };
   p.last = res;
   p.score = safeRound(p.score + total);
-  p.spinsLeft += ls.extraSpins;
+  p.spinsLeft += extraSpins;
   if (res.gold > 0) {
     run.gold += res.gold;
     run.stats.goldEarned += res.gold;
   }
-  // Bomben explodieren: je eine Bombe dieser Walze verschwindet (Ebene: beim nächsten Dreh)
-  p.boom = ls.bombs;
-  for (const i of ls.bombs) {
+  // Bomben explodieren: das Feld verschwindet (Ebene: beim nächsten Dreh, Walze: sofort)
+  p.boom = [...boom.values()];
+  for (const [i] of p.boom) {
     const rs = run.reels[i]?.strip;
     if (rs && rs.includes('bomb') && rs.length > 3) rs.splice(rs.indexOf('bomb'), 1);
   }
-  if (ls.jackpot) {
+  if (jackpot) {
     p.jackpots++;
     run.stats.jackpots++;
     if (x.has('ascendant')) run.permMult = Math.round(run.permMult * 1.1 * 1000) / 1000;
@@ -348,7 +376,7 @@ function resolveSpin(x: Ctx) {
   }
   run.stats.spins++;
   run.stats.bestSpin = Math.max(run.stats.bestSpin, total);
-  run.stats.bestMult = Math.max(run.stats.bestMult, res.mult);
+  run.stats.bestMult = Math.max(run.stats.bestMult, ...lines.map((l) => l.mult));
   x.s.meta.bestSpin = Math.max(x.s.meta.bestSpin, total);
   if (total >= p.target * 0.5) x.emit({ kind: 'shake', big: total >= p.target });
   if (p.score >= p.target) return levelCleared(x);
@@ -475,6 +503,9 @@ function makeShop(x: Ctx) {
   }
   items.push({ id: x.nid('s'), kind: 'service', service: 'remove', price: Math.round(3 * pm), sold: false });
   items.push({ id: x.nid('s'), kind: 'service', service: 'upgrade', price: Math.round(5 * pm), sold: false });
+  const nextLine = LINE_ORDER.find((l) => !run.lines.includes(l));
+  if (nextLine) items.push({ id: x.nid('s'), kind: 'service', service: 'line', price: Math.round((6 + 4 * (run.lines.length - 1)) * pm), sold: false });
+  if (run.reels.length < MAX_REELS) items.push({ id: x.nid('s'), kind: 'service', service: 'reel', price: Math.round((12 + 8 * (run.reels.length - 3)) * pm), sold: false });
   if (run.ringSlots < MAX_RING_SLOTS) items.push({ id: x.nid('s'), kind: 'service', service: 'slot', price: Math.round((10 + 5 * (run.ringSlots - 5)) * pm), sold: false });
   run.shop = items;
 }
@@ -530,6 +561,15 @@ function buy(x: Ctx, id: string) {
       if (it.service === 'slot') {
         charge(x, id);
         run.ringSlots++;
+      } else if (it.service === 'line') {
+        const next = LINE_ORDER.find((l) => !run.lines.includes(l));
+        if (!next) invalid();
+        charge(x, id);
+        run.lines.push(next);
+      } else if (it.service === 'reel') {
+        if (run.reels.length >= MAX_REELS) invalid();
+        charge(x, id);
+        run.reels.push({ id: x.nid('r'), strip: [...x.pick(run.reels).strip] });
       } else if (it.service === 'remove') run.pending = { kind: 'removeSymbol', itemId: id };
       else run.pending = { kind: 'upgradeSymbol', itemId: id };
       return;
@@ -651,6 +691,15 @@ export function deserialize(raw: string | null): GameState | null {
   try {
     const s = JSON.parse(raw) as GameState;
     if (!s.meta || typeof s.version !== 'number') return null;
+    if (s.version === 6) {
+      // Build 11: eine Gewinnlinie, Bomben-Liste neu
+      s.version = SAVE_VERSION;
+      if (s.run) {
+        s.run.lines ??= ['mid'];
+        if (s.run.play) s.run.play.boom = [];
+        if (s.run.play?.last && !s.run.play.last.lines) s.run.play.last = null;
+      }
+    }
     if (s.version !== SAVE_VERSION) {
       // Spielstände der Kampf-Version: Splitter-Stand mitnehmen, alles andere neu
       const old = s.meta as unknown as { shards?: number; totalShards?: number; runs?: number; prestiges?: number };
