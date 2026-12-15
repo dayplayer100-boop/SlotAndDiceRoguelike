@@ -1,7 +1,8 @@
 import { useEffect, useState, type PointerEvent, type ReactNode, type SyntheticEvent } from 'react';
-import { Sprite } from '../art/Sprite';
-import { RARITY, RARITY_COLOR, RELICS, SYMBOLS, SYMBOL_BASE } from '../game/data';
-import { RINGS, ringSellValue, RING_BAND } from '../game/rings';
+import { Glyph, RingGlyph } from '../art/icons';
+import { RARITY, RELICS, SYMBOLS } from '../game/data';
+import { sellValue } from '../game/engine';
+import { RINGS } from '../game/rings';
 import type { Sym } from '../game/types';
 import { Modal } from './common';
 
@@ -9,7 +10,6 @@ import { Modal } from './common';
 export interface Info {
   title: string;
   sub?: string;
-  color?: string;
   icon?: ReactNode;
   desc: ReactNode;
 }
@@ -86,10 +86,10 @@ export function InfoLayer() {
     <Modal onClose={close}>
       <div className="flex flex-col items-center gap-2 text-center">
         {info.icon}
-        <div className="font-pixel text-[11px]" style={{ color: info.color ?? '#feae34' }}>{info.title.toUpperCase()}</div>
-        {info.sub && <div className="font-pixel text-[7px] text-white/50">{info.sub}</div>}
-        <div className="text-[11px] leading-snug text-white/80">{info.desc}</div>
-        <button className="px-btn btn-dark mt-2 w-full" onClick={close}>SCHLIESSEN</button>
+        <div className="text-[17px] font-extrabold text-gbx text-glow">{info.title}</div>
+        {info.sub && <div className="text-[11px] font-semibold text-gb2">{info.sub}</div>}
+        <div className="text-[13px] leading-snug text-gb3">{info.desc}</div>
+        <button className="px-btn btn-dark mt-2 w-full" onClick={close}>Schließen</button>
       </div>
     </Modal>
   );
@@ -97,11 +97,12 @@ export function InfoLayer() {
 
 // ------------------------------------------------------------ Info-Bausteine
 
+const big = (n: ReactNode, lcd = true) => <span className={`${lcd ? 'lcd' : 'inv bg-gb0'} flex h-16 w-16 items-center justify-center rounded-2xl`}>{n}</span>;
+
 export const symInfo = (sym: Sym, level = 0): Info => ({
   title: SYMBOLS[sym].name,
-  sub: sym === 'blank' ? undefined : `Symbol · Grundwert ${SYMBOL_BASE[sym]}${level > 0 ? ` · Stufe ${level} (+${level * 50}%)` : ''}`,
-  color: SYMBOLS[sym].color,
-  icon: <Sprite name={sym} size={56} />,
+  sub: sym === 'blank' ? undefined : `Symbol · ${SYMBOLS[sym].points} Punkte${level > 0 ? ` · Stufe ${level} (+${level * 50}%)` : ''}`,
+  icon: big(<Glyph name={sym} size={50} />),
   desc: SYMBOLS[sym].desc,
 });
 
@@ -109,43 +110,34 @@ export const ringInfo = (key: string, grow = 0): Info => {
   const g = RINGS[key];
   return {
     title: g.name,
-    sub: `${RARITY[g.rarity]}er Ring · Verkauf ${ringSellValue(key)} G${g.growing ? ` · aktuell ×${Math.round((1 + grow) * 100) / 100}` : ''}`,
-    color: RARITY_COLOR[g.rarity],
-    icon: <Sprite name="ring" tint={`ring:${RING_BAND[g.rarity]}:${g.gem}`} size={56} />,
-    desc: <>{g.desc}<br /><span className="text-white/45">Ringe wirken von links nach rechts.</span></>,
+    sub: `${RARITY[g.rarity]}er Ring · Verkauf ${sellValue(key)} Gold${g.growing && grow ? ` · gewachsen: ${Math.round(grow * 100) / 100}` : ''}`,
+    icon: big(<RingGlyph rarity={g.rarity} size={50} />, false),
+    desc: <>{g.desc}<br /><span className="text-gb2">Ringe wirken nacheinander von links nach rechts.</span></>,
   };
 };
 
 export const relicInfo = (id: string): Info => {
   const r = RELICS[id];
-  return { title: r.name, sub: `Relikt · ${RARITY[r.rarity]}`, color: RARITY_COLOR[r.rarity], icon: <Sprite name={r.sprite} size={56} />, desc: r.desc };
+  return { title: r.name, sub: `Relikt · ${RARITY[r.rarity]}`, icon: big(<Glyph name={r.icon} size={50} />, false), desc: r.desc };
 };
 
-export const reelInfo = (strip: Sym[], n: number, center?: Sym): Info => {
+export const reelInfo = (strip: Sym[], n: number, levels: Partial<Record<Sym, number>> = {}): Info => {
   const counts = new Map<Sym, number>();
   for (const s of strip) counts.set(s, (counts.get(s) ?? 0) + 1);
   return {
     title: `Walze ${n}`,
-    sub: `${strip.length} Felder${center ? ` · zeigt ${SYMBOLS[center].name}` : ''}`,
+    sub: `${strip.length} Felder`,
+    icon: big(<Glyph name="reel" size={50} />, false),
     desc: (
-      <span className="flex flex-col gap-1 text-left">
+      <span className="grid grid-cols-2 gap-x-4 gap-y-1 text-left">
         {[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([s, k]) => (
           <span key={s} className="flex items-center gap-1.5">
-            <Sprite name={s} size={16} />
-            <b style={{ color: SYMBOLS[s].color }}>{k}× {SYMBOLS[s].name}</b>
-            <span className="text-white/45">({Math.round((k / strip.length) * 100)}%)</span>
+            <span className="lcd inline-flex rounded-md p-[2px]"><Glyph name={s} size={18} /></span>
+            <b>{k}× {SYMBOLS[s].name}{levels[s] ? ` +${levels[s]}` : ''}</b>
+            <span className="text-gb2">{Math.round((k / strip.length) * 100)}%</span>
           </span>
         ))}
       </span>
     ),
   };
 };
-
-/** Symbol-Sprite mit Lang-Drück-Info. */
-export function SymIcon({ sym, size, level }: { sym: Sym; size: number; level?: number }) {
-  return (
-    <span className="inline-flex" {...hold(() => symInfo(sym, level))}>
-      <Sprite name={sym} size={size} />
-    </span>
-  );
-}

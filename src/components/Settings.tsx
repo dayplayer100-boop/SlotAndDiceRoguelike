@@ -11,9 +11,9 @@ function fmtDate(iso: string) {
 
 function ReleaseBox({ r }: { r: Release }) {
   return (
-    <div className="bg-ink px-3 py-2 text-[10px] leading-snug" style={{ boxShadow: '0 0 0 2px #140c1c' }}>
-      <div className="font-pixel text-[8px] text-gold">BUILD {r.build}{r.date ? ` · ${fmtDate(r.date)}` : ''}</div>
-      {r.notes && <p className="mt-1 max-h-24 overflow-y-auto whitespace-pre-line text-white/70">{r.notes}</p>}
+    <div className="rounded-lg bg-gb0 px-3 py-2 text-[10px] leading-snug">
+      <div className="font-pixel text-[8px] text-gbx">BUILD {r.build}{r.date ? ` · ${fmtDate(r.date)}` : ''}</div>
+      {r.notes && <p className="mt-1 max-h-24 overflow-y-auto whitespace-pre-line text-gb3">{r.notes}</p>}
     </div>
   );
 }
@@ -40,11 +40,11 @@ function UpdateButton({ release }: { release: Release }) {
         {st.kind === 'loading' ? `LADE… ${st.pct !== undefined && st.pct >= 0 ? `${st.pct}%` : ''}` : st.kind === 'started' ? 'INSTALLER OFFEN – ERNEUT?' : 'JETZT AKTUALISIEREN'}
       </button>
       {st.kind === 'loading' && st.pct !== undefined && st.pct >= 0 && (
-        <div className="h-[3px] bg-ink"><div className="h-full bg-cyan" style={{ width: `${st.pct}%` }} /></div>
+        <div className="h-[3px] rounded-lg bg-gb0"><div className="h-full bg-gbx" style={{ width: `${st.pct}%` }} /></div>
       )}
-      {st.kind === 'permission' && <span className="text-[10px] text-gold">Erlaube „Apps aus dieser Quelle“ für Reel Rogue, komm zurück und tippe erneut.</span>}
-      {st.kind === 'started' && <span className="text-[10px] text-white/60">Im Android-Fenster „Aktualisieren“ tippen. Dein Spielstand bleibt erhalten.</span>}
-      {st.kind === 'error' && <span className="text-[10px] text-blood">✗ {st.msg}</span>}
+      {st.kind === 'permission' && <span className="text-[10px] text-gbx">Erlaube „Apps aus dieser Quelle“ für Reel Rogue, komm zurück und tippe erneut.</span>}
+      {st.kind === 'started' && <span className="text-[10px] text-gb2">Im Android-Fenster „Aktualisieren“ tippen. Dein Spielstand bleibt erhalten.</span>}
+      {st.kind === 'error' && <span className="text-[10px] text-gbx">✗ {st.msg}</span>}
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function UpdateModal({ release, onLater }: { release: Release; onLater: (
     <Modal onClose={onLater}>
       <div className="flex flex-col gap-3">
         <Title className="text-[13px]">UPDATE VERFÜGBAR!</Title>
-        <span className="text-[11px] text-white/70">Installiert: Build {APP_BUILD || 'dev'} → Neu: Build {release.build}</span>
+        <span className="text-[11px] text-gb3">Installiert: Build {APP_BUILD || 'dev'} → Neu: Build {release.build}</span>
         <ReleaseBox r={release} />
         <div className="flex gap-2">
           <button className="px-btn btn-dark flex-1" onClick={onLater}>SPÄTER</button>
@@ -77,25 +77,25 @@ export function SettingsModal({ status, settings, muted, musicOn, musicVol, onCh
       <Title className="mb-3 text-[13px]">EINSTELLUNGEN</Title>
       <div className="grid grid-cols-2 gap-4 text-[11px]">
         <div className="flex flex-col gap-2">
-          <span className="font-pixel text-[9px] text-cyan">VERSION</span>
-          <span className="text-white/80">Installiert: Build {APP_BUILD || 'dev (lokal)'}</span>
-          <span className="text-white/55">Zuletzt geprüft: {settings.lastChecked ? fmtDate(new Date(settings.lastChecked).toISOString()) : 'noch nie'}</span>
+          <span className="font-pixel text-[9px] text-gb2">VERSION</span>
+          <span className="text-gb3">Installiert: Build {APP_BUILD || 'dev (lokal)'}</span>
+          <span className="text-gb2">Zuletzt geprüft: {settings.lastChecked ? fmtDate(new Date(settings.lastChecked).toISOString()) : 'noch nie'}</span>
           <button className="px-btn btn-violet" disabled={status.kind === 'checking'} onClick={onCheck}>
             {status.kind === 'checking' ? 'PRÜFE…' : 'NACH UPDATES SUCHEN'}
           </button>
           {status.kind === 'new' && (
             <>
-              <span className="font-pixel text-[9px] text-gold blink">NEUES UPDATE: BUILD {status.release.build}</span>
+              <span className="font-pixel text-[9px] text-gbx blink">NEUES UPDATE: BUILD {status.release.build}</span>
               <ReleaseBox r={status.release} />
               <UpdateButton release={status.release} />
             </>
           )}
-          {status.kind === 'current' && <span className="text-[#63c74d]">✓ Du hast die neueste Version.</span>}
+          {status.kind === 'current' && <span className="text-gbx">✓ Du hast die neueste Version.</span>}
           {status.kind === 'current' && status.release && <ReleaseBox r={status.release} />}
-          {status.kind === 'error' && <span className="text-blood">✗ {status.message}</span>}
+          {status.kind === 'error' && <span className="text-gbx">✗ {status.message}</span>}
         </div>
         <div className="flex flex-col gap-2">
-          <span className="font-pixel text-[9px] text-cyan">OPTIONEN</span>
+          <span className="font-pixel text-[9px] text-gb2">OPTIONEN</span>
           <button className="px-btn btn-dark" onClick={onToggleAuto}>AUTO-UPDATE-CHECK: {settings.autoCheck ? 'AN' : 'AUS'}</button>
           <button className="px-btn btn-dark" onClick={onToggleMute}>SOUNDEFFEKTE: {muted ? 'AUS' : 'AN'}</button>
           <button className="px-btn btn-dark" onClick={onToggleMusic}>MUSIK: {musicOn ? 'AN' : 'AUS'}</button>
@@ -104,8 +104,8 @@ export function SettingsModal({ status, settings, muted, musicOn, musicVol, onCh
               <button key={label} className={`px-btn flex-1 px-1 text-[8px] ${Math.abs(musicVol - v) < 0.01 ? 'btn-violet' : 'btn-dark'}`} disabled={!musicOn} onClick={() => onMusicVol(v)}>{label}</button>
             ))}
           </div>
-          {musicOn && playing && <span className="text-[10px] text-white/55">♪ Läuft: „{playing}“</span>}
-          <span className="text-[10px] text-white/45">Beim Start wird automatisch nach neuen Versionen gesucht und eine Nachricht angezeigt.</span>
+          {musicOn && playing && <span className="text-[10px] text-gb2">♪ Läuft: „{playing}“</span>}
+          <span className="text-[10px] text-gb2">Beim Start wird automatisch nach neuen Versionen gesucht und eine Nachricht angezeigt.</span>
         </div>
       </div>
       <button className="px-btn btn-dark mt-4 w-full" onClick={onClose}>SCHLIESSEN</button>

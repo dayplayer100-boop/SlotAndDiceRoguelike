@@ -46,15 +46,26 @@ export function blip(freq: number, dur = 0.08, type: OscillatorType = 'square', 
 }
 
 export const sfx = {
-  ring: (k: number, delayMs: number) => blip(440 * 2 ** (k / 4), 0.09, 'square', 0.05, delayMs),
-  hit: (big: boolean, delayMs = 0) => {
-    blip(big ? 90 : 140, big ? 0.22 : 0.1, 'sawtooth', 0.07, delayMs);
-    blip(big ? 60 : 100, big ? 0.25 : 0.1, 'square', 0.04, delayMs + 30);
+  /** Walze rastet ein. */
+  tick: (k = 0) => {
+    blip(180 + k * 30, 0.06, 'square', 0.06);
+    blip(90, 0.05, 'triangle', 0.05, 10);
   },
-  crit: () => [523, 659, 784, 1047].forEach((f, i) => blip(f, 0.08, 'square', 0.05, i * 55)),
+  /** Wertungsschritt – steigt mit k. */
+  step: (k: number, delayMs = 0) => blip(330 * 2 ** (Math.min(k, 20) / 12), 0.07, 'square', 0.045, delayMs),
+  ring: (k: number, delayMs = 0) => {
+    blip(660 * 2 ** (Math.min(k, 12) / 7), 0.1, 'triangle', 0.06, delayMs);
+    blip(1320 * 2 ** (Math.min(k, 12) / 7), 0.05, 'square', 0.02, delayMs + 30);
+  },
+  total: (big: boolean) => {
+    [523, 659, 784].forEach((f, i) => blip(f, 0.09, 'square', 0.05, i * 60));
+    if (big) blip(1047, 0.25, 'square', 0.05, 200);
+  },
+  jackpot: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => blip(f, 0.1, 'square', 0.05, i * 80)),
+  clear: () => [392, 523, 659, 784, 1047].forEach((f, i) => blip(f, 0.12, 'triangle', 0.07, i * 90)),
+  fail: () => [392, 330, 262, 196].forEach((f, i) => blip(f, 0.2, 'sawtooth', 0.05, i * 150)),
   coin: () => [988, 1319].forEach((f, i) => blip(f, 0.07, 'square', 0.04, i * 60)),
-  hurt: () => blip(110, 0.18, 'sawtooth', 0.07),
-  spin: () => [0, 1, 2, 3, 4, 5].forEach((i) => blip(300 + i * 40, 0.03, 'triangle', 0.03, i * 45)),
-  tear: () => [0, 1, 2, 3, 4, 5, 6, 7].forEach((i) => blip(1200 - i * 90, 0.03, 'sawtooth', 0.03, i * 30)),
+  buy: () => [660, 880, 1320].forEach((f, i) => blip(f, 0.06, 'square', 0.04, i * 50)),
+  spin: () => [0, 1, 2, 3, 4, 5].forEach((i) => blip(200 + i * 50, 0.04, 'triangle', 0.035, i * 35)),
   click: () => blip(660, 0.03, 'square', 0.03),
 };

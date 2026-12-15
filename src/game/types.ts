@@ -1,202 +1,150 @@
 export type Sym =
-  | 'dagger' | 'shield' | 'coin' | 'poison' | 'mult' | 'blank'
-  | 'bleed' | 'flame' | 'heart' | 'gem' | 'skull' | 'clover' | 'seven'
-  | 'bomb' | 'bolt' | 'star' | 'moon' | 'ice' | 'key' | 'vortex' | 'eye' | 'tiara' | 'bell';
+  | 'cherry' | 'lemon' | 'bell' | 'bar' | 'seven' | 'clover' | 'coin' | 'gem' | 'star' | 'wild' | 'heart' | 'bomb' | 'skull' | 'blank';
+
+export type MachineId = 'classic' | 'jeweler' | 'lucky' | 'stars' | 'bomber' | 'skull';
 
 export interface Reel {
   id: string;
   strip: Sym[];
 }
 
-export interface ReelState {
-  pos: number;
-  locked: boolean;
-  forced: Sym | null;
-}
-
-export type Intent =
-  | { type: 'attack'; v: number; hits: number }
-  | { type: 'block'; v: number }
-  | { type: 'attackBlock'; v: number; b: number }
-  | { type: 'debuff'; debuff: 'weak' | 'jam' | 'poison'; v: number }
-  | { type: 'charge' }
-  | { type: 'heal'; v: number }
-  | { type: 'steal'; v: number };
-
-export interface Enemy {
-  key: string;
-  name: string;
-  sprite: string;
-  tint: string | null;
-  hp: number;
-  maxHp: number;
-  block: number;
-  poison: number;
-  bleed: number;
-  charged: boolean;
-  chill?: number;
-  frozen?: number; // Absoluter Nullpunkt: setzt so viele Gegnerzüge aus
-  intents: Intent[];
-  intentIdx: number;
-  kind: 'normal' | 'elite' | 'boss';
-  dmgMul: number;
-  blockMul: number;
-}
-
-export interface Combat {
-  enemy: Enemy;
-  turn: number;
-  strips: Sym[][];
-  reels: ReelState[];
-  locks: number;
-  nudges: number;
-  respins: number;
-  fired: boolean;
-  bonusFires: number;
-  bonusCap: number;
-  edge: number;
-  power: number;
-  turnMult: number;
-  firesThisCombat: number;
-  nudgesUsed: number;
-  playerBlock: number;
-  playerPoison: number;
-  playerWeak: number;
-  spinKey: number;
-  log: string[];
-  skillCd: number;
-  ultCharge: number;
-  ultUsedThisTurn: boolean;
-  /** Skill/Ult wartet auf ein Ziel: Walze, Symbol der Walze `targetReel`, oder Vorsehung (alle Walzen nacheinander). */
-  pendingTarget?: 'reel' | 'symbol' | 'providence';
-  targetReel?: number;
-  tb: Record<string, number>; // Zug-Buffs (werden zu Zugbeginn geleert)
-  cb: Record<string, number>; // Kampf-Zähler
-  foresight?: number[][]; // vorab gewürfelte Walzenpositionen (Dritter Blick)
-}
-
-export type ArchetypeId =
-  | 'rogue' | 'assassin' | 'highroller' | 'alchemist'
-  | 'paladin' | 'pyro' | 'stormcaller' | 'astronomer' | 'jeweler' | 'bellringer' | 'locksmith' | 'necro' | 'bomber' | 'seer';
-
-export interface RunStats {
-  damageDealt: number;
-  highestCombo: number;
-  highestHit: number;
-  highestMult: number;
-  goldEarned: number;
-  enemiesKilled: number;
-  bossesKilled: number;
-  turns: number;
-  crits: number;
-  packsOpened: number;
-  ringsTriggered: number;
-}
-
-export type PackKind = 'reel' | 'relic' | 'mythic' | 'ring';
-
 export interface RingInst {
   uid: string;
   key: string;
-  grow: number; // accumulated growth for scaling rings
+  grow: number; // aufgebauter Wert wachsender Ringe
 }
+
+/** Ein Schritt der Wertung – die Oberfläche spielt sie nacheinander ab. */
+export type ScoreStep = (
+  | { kind: 'sym'; reel: number; points: number; text?: string }
+  | { kind: 'chain'; from: number; to: number; text: string; mult: number }
+  | { kind: 'ring'; index: number; text: string }
+  | { kind: 'info'; text: string }
+) & { p: number; m: number }; // Punkte und Multi nach diesem Schritt
+
+export interface SpinResult {
+  line: Sym[];
+  points: number;
+  mult: number;
+  total: number;
+  steps: ScoreStep[];
+  gold: number;
+  extraSpins: number;
+  jackpot: boolean;
+  /** Punkte/Multi direkt nach den Symbolen (vor den Ringen) – für die Anzeige. */
+  basePoints: number;
+  baseMult: number;
+}
+
+export interface BossRule {
+  id: string;
+  name: string;
+  desc: string;
+  sym?: Sym;
+}
+
+export interface Play {
+  target: number;
+  score: number;
+  spinsLeft: number;
+  spinsUsed: number;
+  strips: Sym[][];
+  /** Positionen der Walzen; null = dreht gerade. */
+  stops: (number | null)[];
+  spinning: boolean;
+  spinKey: number;
+  speed: number; // Felder pro Sekunde
+  rule: BossRule | null;
+  last: SpinResult | null;
+  jackpots: number;
+  /** Walzen, deren explodierte Bombe beim nächsten Dreh verschwindet. */
+  boom: number[];
+}
+
+export type PackKind = 'symbol' | 'ring' | 'relic';
 
 export type PackOption =
   | { kind: 'symbol'; sym: Sym; count: number }
-  | { kind: 'relic'; relic: string }
-  | { kind: 'ring'; ring: string };
+  | { kind: 'ring'; ring: string }
+  | { kind: 'relic'; relic: string };
 
 export type Pending =
   | { kind: 'symbolTarget'; sym: Sym; count: number }
-  | { kind: 'removeSymbol'; reelId?: string }
-  | { kind: 'fuseSymbol' }
-  | { kind: 'ringReplace'; ring: string; fromPack: boolean };
+  | { kind: 'removeSymbol'; itemId: string; reelId?: string }
+  | { kind: 'upgradeSymbol'; itemId: string }
+  | { kind: 'ringReplace'; ring: string; itemId?: string };
 
-export interface ShopItem {
-  id: 'reelPack' | 'relicPack' | 'ringPack' | 'removeSymbol' | 'heal' | 'ringSlot' | 'pedestal1' | 'pedestal2' | 'cleanse';
-  price: number;
-  sold: boolean;
-  ring?: string;
+export type ShopItem =
+  | { id: string; kind: 'ring'; ring: string; price: number; sold: boolean }
+  | { id: string; kind: 'relic'; relic: string; price: number; sold: boolean }
+  | { id: string; kind: 'pack'; pack: PackKind; price: number; sold: boolean }
+  | { id: string; kind: 'service'; service: 'remove' | 'upgrade' | 'slot'; price: number; sold: boolean };
+
+export type RunScreen = 'play' | 'cleared' | 'shop' | 'pack' | 'gameover' | 'victory';
+
+export interface RunStats {
+  bestSpin: number;
+  bestMult: number;
+  spins: number;
+  jackpots: number;
+  goldEarned: number;
+  packsOpened: number;
 }
 
-export type RunScreen =
-  | 'combat' | 'reward' | 'crossroads' | 'shop' | 'forge' | 'path' | 'pack' | 'bossCleared' | 'gameover' | 'victory';
-
-export interface Run {
-  archetype: ArchetypeId;
-  ascension: number;
-  floor: number;
-  hp: number;
-  maxHp: number;
-  gold: number;
-  reels: Reel[];
-  relics: string[];
-  rings: RingInst[];
-  ringSlots: number;
-  symLevels: Partial<Record<Sym, number>>;
-  permMult: number;
-  blights: string[];
-  endless: boolean;
-  screen: RunScreen;
-  combat: Combat | null;
-  shop: ShopItem[];
-  forgeUsed: boolean;
-  pack: { kind: PackKind; options: PackOption[] } | null;
-  packReturn: RunScreen;
-  pending: Pending | null;
-  reward: { gold: number; freePack: PackKind | null } | null;
-  stats: RunStats;
-  idSeq: number;
-  summary: RunSummary | null;
-  lv: number;
-  xp: number;
-  xpToNext: number;
-  talents: Record<string, number>;
-  evolutions: string[];
-  flags: Record<string, boolean>;
-  counters: Record<string, number>; // Evolutions-/Talent-Zähler über den Lauf
-  levelUp: { options: string[]; queue: number } | null;
-  ultBank: number; // Ult-Ladung, die in den nächsten Kampf mitgenommen wird
+export interface Payout {
+  base: number;
+  spins: number;
+  interest: number;
+  total: number;
 }
 
 export interface RunSummary {
-  result: 'death' | 'prestige' | 'victory';
-  floor: number;
-  score: number;
+  result: 'gameover' | 'victory' | 'abandoned' | 'cashout';
+  level: number;
   shards: number;
-  ascensionUnlocked: number | null;
-  stats: RunStats;
-  archetype: ArchetypeId;
+}
+
+export interface Run {
+  machine: MachineId;
   ascension: number;
-  killedBy: string | null;
+  level: number; // 1-basiert, 3 pro Akt
+  gold: number;
+  reels: Reel[];
+  rings: RingInst[];
+  ringSlots: number;
+  relics: string[];
+  symLevels: Partial<Record<Sym, number>>;
+  permMult: number;
   endless: boolean;
-  masteryXp?: number;
+  screen: RunScreen;
+  play: Play | null;
+  payout: Payout | null;
+  shop: ShopItem[];
+  rerolls: number;
+  pack: { kind: PackKind; options: PackOption[] } | null;
+  pending: Pending | null;
+  stats: RunStats;
+  summary: RunSummary | null;
+  idSeq: number;
 }
 
 export interface Meta {
   shards: number;
   totalShards: number;
-  unlockedArchetypes: ArchetypeId[];
+  unlocked: MachineId[];
   maxAscension: number;
-  packTier: number; // 0 bronze, 1 silver, 2 gold
-  vitality: number;
   runs: number;
-  bestFloor: number;
-  bestCombo: number;
+  bestLevel: number;
+  bestSpin: number;
   prestiges: number;
-  unlockedNodes: string[];
-  heroMastery: Record<string, { xp: number; lv: number; loadout: 0 | 1 }>;
 }
 
 export interface FxEvent {
   id: number;
-  kind: 'popup' | 'shake' | 'flash' | 'ring';
-  ring?: number; // ring slot index for 'ring' events
-  delay?: number; // ms, so ring cascades play left-to-right before the hit lands
+  kind: 'popup' | 'shake' | 'sound';
   text?: string;
-  tone?: 'dmg' | 'block' | 'gold' | 'poison' | 'crit' | 'hurt' | 'heal' | 'info' | 'mult';
-  target?: 'enemy' | 'player' | 'center';
   big?: boolean;
+  sound?: 'coin' | 'jackpot' | 'fail' | 'clear' | 'buy';
 }
 
 export interface GameState {
